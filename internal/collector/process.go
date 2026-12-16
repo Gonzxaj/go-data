@@ -71,10 +71,17 @@ func (p *ProcessCollector) Top(n int) []domain.ProcessInfo {
 	p.prev = cur // self-cleaning: exited PIDs simply aren't carried forward
 
 	sort.Slice(out, func(i, j int) bool { return out[i].CPUPct > out[j].CPUPct })
-	if len(out) > n {
-		out = out[:n]
+	if out == nil {
+		return nil
 	}
-	return out
+
+	// History should retain only the winners, without their full stat lines.
+	top := make([]domain.ProcessInfo, min(n, len(out)))
+	copy(top, out)
+	for i := range top {
+		top[i].Name = strings.Clone(top[i].Name)
+	}
+	return top
 }
 
 // readProcStat parses /proc/<pid>/stat, returning comm and utime+stime ticks.
