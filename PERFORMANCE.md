@@ -1,6 +1,6 @@
 # Rendimiento de Go-Data
 
-## 1. Consumo inicial · c8488d1
+## 1. Consumo inicial · 6e61c99
 
 | Métrica | Reposo | 3 clientes | InfluxDB caído |
 |---|---:|---:|---:|
@@ -50,37 +50,45 @@ Rutas relativas a `internal/` salvo el frontend. Los porcentajes de funciones so
 
 ## 4. Cambios implementados
 
-### 480e654 · Formato
+### 285b969 · Formato
 
 Solo gofmt en collector y domain. Sin benchmark aplicable.
 
-### c8488d1 · Instrumentación
+### 6e61c99 · Instrumentación
 
 Listener y mux independientes para pprof, desactivados por defecto. Es la referencia inicial, sin medición aislada del costo de instrumentación.
 
-### 7219e85 · Retención de procesos
+### f6f3119 · Retención de procesos
 
 Se copian los ganadores a un slice de tamaño exacto y se clonan sus nombres. Con 500 PID simulados, la capacidad retenida bajó de 575 a 6 posiciones por snapshot.
 
-### 4f7b63c · Historial circular
+### 16105df · Historial circular
 
 `Latest()` sirve el snapshot completo. Las consultas recorren el buffer bajo bloqueo de lectura y los snapshots anteriores descartan campos sin selector histórico. Con 300 entradas, stats pasó de 126509 a 3204 B/op e history de 146880 a 9906 B/op.
 
-### d4ab35e · Refresco del dashboard
+### 2751551 · Refresco del dashboard
 
 Se reutiliza la promesa de cada serie durante el tick y se impiden refrescos simultáneos. Las consultas de historial bajaron de 30 a 23 y el total habitual de 42 a 35 por refresco.
 
-### 389f639 · Docker
+### e52eed9 · Docker
 
 Caché de tamaños durante 15 s, stats one-shot cuando hay soporte, decodificación desde el body y timestamp por muestra de cada contenedor para calcular tasas. Deduplicar puertos una sola vez redujo el costo de 37031 a 18555 B/op.
 
-### 978d377 · Escritura en InfluxDB
+### a034e18 · Escritura en InfluxDB
 
 Un worker consume una cola acotada para aislar al collector de esperas HTTP. Lotes pequeños permiten limitar los reintentos. `Close()` drena y hace flush. Solo se midió la cola nueva, disponible y llena.
 
-### 7eb2c5c · Intervalos configurables
+### 3d307af · Intervalos configurables
 
 Un ticker de 1 s reemplaza la espera posterior al trabajo. CPU, RAM, red, E/S de disco y sockets mantienen 1 s. El resto reutiliza la última muestra hasta su vencimiento. Las tasas usan tiempo real transcurrido. Para load, temperatura y uso de disco, el benchmark conjunto pasó de 495262 a 209305 ns/op.
+
+### aec1717 · Tablas de sockets compartidas
+
+netmon releía `/proc/net/tcp{,6}` para los puertos en escucha justo después de leerlas para los flujos (los puertos se calculan en cada poll, también en modo conntrack), y ConnWatcher volvía a leerlas cuando su tick de 5 s coincidía con el de 10 s de netmon. Cada tabla parseada se cachea 1 s detrás de un mutex. Benchmark de un poll coincidente con 300 filas: 677178 → 231409 B/op, 635 → 217 µs/op.
+
+### 5833581 · Escaneo de procesos más barato
+
+Lectura de cada `/proc/<pid>/stat` en un buffer reutilizado en lugar de `os.ReadFile` y parseo solo hasta `stime`. Salida idéntica, verificada con un test de equivalencia contra la implementación anterior. Benchmark sobre el `/proc` real (631 PID): 9.4 → 7.5 ms por escaneo, 2.14 MB → 355 KB asignados.
 
 ## 5. Benchmarks comparativos
 
@@ -109,7 +117,7 @@ Corrida local de `go test -run '^$' -bench . -benchmem ./internal/...` en Linux/
 
 `Top` retuvo 6 slots/op. B/op mide asignaciones durante el escaneo. `SystemIntervals` ejecuta ticks consecutivos sobre `/proc`, sin esperar ni incluir el escaneo de procesos. `InfluxWritePoint` mide la operación local sin red. Solo `DockerPorts` reproduce ambas implementaciones en esta corrida.
 
-## 6. Consumo final · 7eb2c5c
+## 6. Consumo final · 3d307af
 
 Entre paréntesis, reducción relativa calculada como `100 × (inicial − final) / inicial`. Para CPU se comparan promedios acumulados. Los máximos se toman de todas las muestras de 5 s.
 
@@ -128,6 +136,16 @@ Entre paréntesis, reducción relativa calculada como `100 × (inicial − final
 
 En las ventanas de CPU de pprof, el tiempo muestreado bajó de 2.11 a 0.91 s en reposo y de 3.53 a 2.03 s con 3 clientes. Estas ventanas cubren solo parte de cada corrida.
 
+### A/B tras aec1717 y 5833581
+
+Ambos binarios corriendo en simultáneo 10 min, sin clientes, para que el ruido de la máquina los afecte por igual. La máquina estaba menos cargada que en la tabla anterior, por eso los valores absolutos son menores.
+
+| Métrica | 3d307af | 5833581 |
+|---|---:|---:|
+| CPU media a 10 min (%) | 0.81 | 0.62 (−23 %) |
+| RSS máximo (kB) | 21372 | 20816 |
+| Goroutines | 12 | 12 |
+
 ## 7. GOGC, GOMEMLIMIT y GOMAXPROCS
 
 Se mantuvieron los valores por defecto. En reposo quedaron ~3.5 MB de heap vivo frente a ~21 MB de RSS y ~24.8 MB de Sys. Reducir `GOGC` o imponer un `GOMEMLIMIT` ajustado deja poco margen de ahorro y puede aumentar el trabajo del GC. Desde Go 1.25, `GOMAXPROCS` considera la cuota de CPU del contenedor. Conviene medir con la cuota real antes de fijarlo.
@@ -136,8 +154,6 @@ Se mantuvieron los valores por defecto. En reposo quedaron ~3.5 MB de heap vivo 
 
 | Prioridad | Trabajo | Evidencia final o motivo |
 |---|---|---|
-| Alta | Abaratar la lectura de `/proc/<pid>/stat`, parsear solo campos necesarios y seleccionar el top exacto sin ordenar todo. | `Top` aún representa el 46 % de CPU en reposo y el 19.7 % con 3 clientes. |
-| Alta | Compartir el parseo de `/proc/net/tcp{,6}` entre netmon y ConnWatcher cuando coincidan sus lecturas. Reutilizarlo para puertos y flujos. | `ReadEntries` alcanza el 31.9 % en reposo y el 13.8 % con 3 clientes. Validar con conntrack. |
 | Alta con clientes | Agregar un endpoint batch de history que conserve los buckets. Cachear JSON por generación de snapshot con claves acotadas y autenticación externa a la caché. | Con 3 clientes, HTTP representa el 42 %, `History` el 14.8 % y `writeJSON` el 13.3 %. |
 | Media | Precalcular summary y top de netmon por generación. Copiar ip-history bajo lock y ordenar fuera. | Se repiten agregaciones y el ordenamiento bloquea actualizaciones en `netmon/ipstore.go`. |
 | Media | En `auth/session.go` y `users/store.go`, consultar el vencimiento junto con la sesión y ejecutar UPDATE solo cuando corresponda. | SELECT y UPDATE por petición sobre una única conexión SQLite. Sin medir en modo session. |
@@ -154,6 +170,7 @@ Se mantuvieron los valores por defecto. En reposo quedaron ~3.5 MB de heap vivo 
 | Historial | En los snapshots de 1 s se repiten load (5 s), temperatura (10 s) y uso de disco (30 s) entre lecturas. Pueden perderse picos breves. |
 | InfluxDB | Con 32 puntos pendientes se descartan los nuevos. El buffer de reintentos admite hasta 600 puntos (~10 min de entrada), con expulsión de los lotes más antiguos. La expiración por defecto de 180 s o el límite de reintentos pueden provocar pérdidas antes. |
 | Frontend | Si el refresco anterior sigue activo se omite el tick siguiente. |
+| Sockets | netmon y ConnWatcher pueden ver una tabla de `/proc/net/tcp{,6}` de hasta 1 s de antigüedad. |
 
 ## 10. Validación pendiente
 
