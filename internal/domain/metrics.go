@@ -4,17 +4,17 @@ import "time"
 
 // Metrics is the fast, per-tick (1s) system snapshot.
 type Metrics struct {
-	Time      time.Time      `json:"time"`
-	CPU       CPU            `json:"cpu"`
-	RAM       RAM            `json:"ram"`
-	Swap      Swap           `json:"swap"`
-	Load      Load           `json:"load"`
-	Disks     []Disk         `json:"disks"`
-	DiskIO    []DiskIO       `json:"disk_io"`
-	Net       []NetIface     `json:"net"`
-	Temp      []Temp         `json:"temp"`
-	Sockets   Sockets        `json:"sockets"`
-	Processes []ProcessInfo  `json:"processes"`
+	Time      time.Time     `json:"time"`
+	CPU       CPU           `json:"cpu"`
+	RAM       RAM           `json:"ram"`
+	Swap      Swap          `json:"swap"`
+	Load      Load          `json:"load"`
+	Disks     []Disk        `json:"disks"`
+	DiskIO    []DiskIO      `json:"disk_io"`
+	Net       []NetIface    `json:"net"`
+	Temp      []Temp        `json:"temp"`
+	Sockets   Sockets       `json:"sockets"`
+	Processes []ProcessInfo `json:"processes"`
 }
 
 type CPU struct {

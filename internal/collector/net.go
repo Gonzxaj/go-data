@@ -69,9 +69,9 @@ func netDeltas(prev, cur map[string]netSample) []domain.NetIface {
 			Name:      name,
 			RxBps:     float64(c.rxBytes-p.rxBytes) / dSeconds,
 			TxBps:     float64(c.txBytes-p.txBytes) / dSeconds,
-			PacketsPS: float64((c.rxPackets - p.rxPackets) + (c.txPackets - p.txPackets)) / dSeconds,
-			ErrorsPS:  float64((c.rxErrs - p.rxErrs) + (c.txErrs - p.txErrs)) / dSeconds,
-			DropsPS:   float64((c.rxDrop - p.rxDrop) + (c.txDrop - p.txDrop)) / dSeconds,
+			PacketsPS: float64((c.rxPackets-p.rxPackets)+(c.txPackets-p.txPackets)) / dSeconds,
+			ErrorsPS:  float64((c.rxErrs-p.rxErrs)+(c.txErrs-p.txErrs)) / dSeconds,
+			DropsPS:   float64((c.rxDrop-p.rxDrop)+(c.txDrop-p.txDrop)) / dSeconds,
 		})
 	}
 	return out

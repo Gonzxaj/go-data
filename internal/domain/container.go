@@ -18,10 +18,10 @@ type Container struct {
 	RestartCount int    `json:"restart_count"`
 	Health       string `json:"health"` // healthy/unhealthy/starting/none
 
-	CPUPct       float64 `json:"cpu_pct"`
-	MemUsedBytes uint64  `json:"mem_used_bytes"`
-	MemLimitBytes uint64 `json:"mem_limit_bytes"`
-	MemPct       float64 `json:"mem_pct"`
+	CPUPct        float64 `json:"cpu_pct"`
+	MemUsedBytes  uint64  `json:"mem_used_bytes"`
+	MemLimitBytes uint64  `json:"mem_limit_bytes"`
+	MemPct        float64 `json:"mem_pct"`
 
 	BlockReadBps  float64 `json:"block_read_bps"`
 	BlockWriteBps float64 `json:"block_write_bps"`

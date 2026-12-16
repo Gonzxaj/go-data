@@ -9,9 +9,10 @@ import (
 )
 
 // readSockets parses /proc/net/sockstat, e.g.:
-//   sockets: used 1234
-//   TCP: inuse 12 orphan 0 tw 34 alloc 56 mem 78
-//   UDP: inuse 5 mem 6
+//
+//	sockets: used 1234
+//	TCP: inuse 12 orphan 0 tw 34 alloc 56 mem 78
+//	UDP: inuse 5 mem 6
 //
 // /proc/net/* is scoped per network namespace, so inside a container this
 // would only ever show the container's own (near-empty) socket table unless

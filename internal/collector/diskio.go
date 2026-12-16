@@ -14,10 +14,10 @@ var realDiskRe = regexp.MustCompile(`^(sd[a-z]+|nvme\d+n\d+|vd[a-z]+|xvd[a-z]+)$
 const sectorBytes = 512
 
 type diskIOSample struct {
-	reads, writes         uint64
+	reads, writes               uint64
 	sectorsRead, sectorsWritten uint64
-	ioTimeMs              uint64
-	at                    time.Time
+	ioTimeMs                    uint64
+	at                          time.Time
 }
 
 // readDiskStats reads /proc/diskstats and returns raw samples for every real
