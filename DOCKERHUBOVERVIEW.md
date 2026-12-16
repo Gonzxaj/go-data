@@ -93,7 +93,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
   influx:
-    image: influxdb:2.7
+    image: influxdb:2.10.3
     ports:
       - "127.0.0.1:19246:8086"   # loopback only; the app uses influx:8086
     environment:
