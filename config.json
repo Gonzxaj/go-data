@@ -8,6 +8,17 @@
   "docker_enabled": true,
   "data_dir": "./data",
 
+  "cpu_interval_sec": 1,
+  "ram_interval_sec": 1,
+  "net_interval_sec": 1,
+  "disk_io_interval_sec": 1,
+  "sockets_interval_sec": 1,
+  "load_interval_sec": 5,
+  "processes_interval_sec": 5,
+  "temperature_interval_sec": 10,
+  "disk_usage_interval_sec": 30,
+  "docker_interval_sec": 5,
+
   "ssh_watch_enabled": true,
   "ssh_log_path": "",
 

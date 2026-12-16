@@ -7,6 +7,7 @@ import (
 	"go-data/internal/auth"
 	"go-data/internal/collector"
 	"go-data/internal/config"
+	"go-data/internal/domain"
 	"go-data/internal/netmon"
 	"go-data/internal/security"
 	"go-data/internal/storage"
@@ -46,7 +47,7 @@ func Build(cfg config.Config) {
 	if cfg.DockerEnabled {
 		if dc, err := collector.NewDockerCollector(); err == nil {
 			dockerCollector = dc
-			go dockerCollector.Run(context.Background(), 2*time.Second)
+			go dockerCollector.Run(context.Background(), time.Duration(cfg.DockerIntervalSec)*time.Second)
 		} else {
 			log.Printf("docker collector disabled: %v", err)
 		}
@@ -91,15 +92,21 @@ func Build(cfg config.Config) {
 	}
 
 	go func() {
-		for {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		var processes []domain.ProcessInfo
+		for tick := 0; ; tick++ {
 			now := time.Now()
 			m := sysCollector.Collect()
-			m.Processes = procCollector.Top(6)
+			if tick%cfg.ProcessesIntervalSec == 0 {
+				processes = procCollector.Top(6)
+			}
+			m.Processes = processes
 			store.Save(m)
 			uptimeLog.Observe(now, uptime.ReadBootTime(now))
 			alarmEval.Evaluate(m)
 
-			time.Sleep(time.Second)
+			<-ticker.C
 		}
 	}()
 

@@ -14,6 +14,10 @@ import (
 // disk IO, network) so it can compute deltas. It is only ever called from a
 // single background goroutine, so no locking is needed.
 type SystemCollector struct {
+	intervals config.CollectorIntervals
+	tick      int
+	last      domain.Metrics
+
 	prevCPU     cpuSample
 	havePrevCPU bool
 	prevCores   []cpuSample
@@ -29,6 +33,7 @@ type SystemCollector struct {
 
 func NewSystemCollector(cfg config.Config) *SystemCollector {
 	return &SystemCollector{
+		intervals:    cfg.CollectorIntervals,
 		cores:        readCoreCount(),
 		diskMounts:   resolveDiskMounts(cfg.DiskMounts),
 		thermal:      resolveThermalZones(),
@@ -37,38 +42,62 @@ func NewSystemCollector(cfg config.Config) *SystemCollector {
 }
 
 func (c *SystemCollector) Collect() domain.Metrics {
-	m := domain.Metrics{Time: time.Now()}
+	// Tick zero samples every group. Count ticker events so small timing
+	// variations never push a refresh back by a full second.
+	tick := c.tick
+	c.tick++
+	m := c.last
+	m.Time = time.Now()
 
-	agg, perCore, ok := readCPUSamples()
-	if ok {
-		if c.havePrevCPU {
-			m.CPU = cpuDeltaPct(c.prevCPU, agg)
-			m.CPU.PerCore = perCoreDeltaPct(c.prevCores, perCore)
+	if due(tick, c.intervals.CPUIntervalSec) {
+		m.CPU = domain.CPU{}
+		agg, perCore, ok := readCPUSamples()
+		if ok {
+			if c.havePrevCPU {
+				m.CPU = cpuDeltaPct(c.prevCPU, agg)
+				m.CPU.PerCore = perCoreDeltaPct(c.prevCores, perCore)
+			}
+			c.prevCPU = agg
+			c.prevCores = perCore
+			c.havePrevCPU = true
 		}
-		c.prevCPU = agg
-		c.prevCores = perCore
-		c.havePrevCPU = true
+	}
+	if due(tick, c.intervals.RAMIntervalSec) {
+		m.RAM, m.Swap = readMemInfo()
+	}
+	if due(tick, c.intervals.LoadIntervalSec) {
+		m.Load = readLoad(c.cores)
+	}
+	if due(tick, c.intervals.DiskUsageIntervalSec) {
+		m.Disks = readDisks(c.diskMounts)
+	}
+	if due(tick, c.intervals.TemperatureIntervalSec) {
+		m.Temp = readTemps(c.thermal)
+	}
+	if due(tick, c.intervals.SocketsIntervalSec) {
+		m.Sockets = readSockets(c.hostProcPath)
+	}
+	if due(tick, c.intervals.DiskIOIntervalSec) {
+		curDiskIO := readDiskStats()
+		if c.prevDiskIO != nil {
+			m.DiskIO = diskIODeltas(c.prevDiskIO, curDiskIO)
+		}
+		c.prevDiskIO = curDiskIO
+	}
+	if due(tick, c.intervals.NetIntervalSec) {
+		curNet := readNetDev(c.hostProcPath)
+		if c.prevNet != nil {
+			m.Net = netDeltas(c.prevNet, curNet)
+		}
+		c.prevNet = curNet
 	}
 
-	m.RAM, m.Swap = readMemInfo()
-	m.Load = readLoad(c.cores)
-	m.Disks = readDisks(c.diskMounts)
-	m.Temp = readTemps(c.thermal)
-	m.Sockets = readSockets(c.hostProcPath)
-
-	curDiskIO := readDiskStats()
-	if c.prevDiskIO != nil {
-		m.DiskIO = diskIODeltas(c.prevDiskIO, curDiskIO)
-	}
-	c.prevDiskIO = curDiskIO
-
-	curNet := readNetDev(c.hostProcPath)
-	if c.prevNet != nil {
-		m.Net = netDeltas(c.prevNet, curNet)
-	}
-	c.prevNet = curNet
-
+	c.last = m
 	return m
+}
+
+func due(tick, interval int) bool {
+	return interval <= 1 || tick%interval == 0
 }
 
 func perCoreDeltaPct(prev, cur []cpuSample) []float64 {

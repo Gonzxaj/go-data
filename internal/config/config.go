@@ -3,12 +3,30 @@ package config
 import (
 	"encoding/json"
 	"log"
+	"math"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
+// CollectorIntervals are in seconds. Zero selects the default for that group.
+type CollectorIntervals struct {
+	CPUIntervalSec         int `json:"cpu_interval_sec,omitempty"`
+	RAMIntervalSec         int `json:"ram_interval_sec,omitempty"`
+	NetIntervalSec         int `json:"net_interval_sec,omitempty"`
+	DiskIOIntervalSec      int `json:"disk_io_interval_sec,omitempty"`
+	SocketsIntervalSec     int `json:"sockets_interval_sec,omitempty"`
+	LoadIntervalSec        int `json:"load_interval_sec,omitempty"`
+	ProcessesIntervalSec   int `json:"processes_interval_sec,omitempty"`
+	TemperatureIntervalSec int `json:"temperature_interval_sec,omitempty"`
+	DiskUsageIntervalSec   int `json:"disk_usage_interval_sec,omitempty"`
+	DockerIntervalSec      int `json:"docker_interval_sec,omitempty"`
+}
+
 type Config struct {
+	CollectorIntervals
+
 	// Port is what the HTTP server listens on. Only needs setting explicitly
 	// when network_mode: host is used (docker-compose's ports: mapping is
 	// ignored in that mode, so this is the only way to pick the externally
@@ -100,6 +118,17 @@ func Load() Config {
 	cfg.DataDir = envString("DATA_DIR", cfg.DataDir)
 	cfg.DockerEnabled = envBool("DOCKER_ENABLED", cfg.DockerEnabled)
 
+	cfg.CPUIntervalSec = envInterval("CPU_INTERVAL_SEC", cfg.CPUIntervalSec, 1)
+	cfg.RAMIntervalSec = envInterval("RAM_INTERVAL_SEC", cfg.RAMIntervalSec, 1)
+	cfg.NetIntervalSec = envInterval("NET_INTERVAL_SEC", cfg.NetIntervalSec, 1)
+	cfg.DiskIOIntervalSec = envInterval("DISK_IO_INTERVAL_SEC", cfg.DiskIOIntervalSec, 1)
+	cfg.SocketsIntervalSec = envInterval("SOCKETS_INTERVAL_SEC", cfg.SocketsIntervalSec, 1)
+	cfg.LoadIntervalSec = envInterval("LOAD_INTERVAL_SEC", cfg.LoadIntervalSec, 5)
+	cfg.ProcessesIntervalSec = envInterval("PROCESSES_INTERVAL_SEC", cfg.ProcessesIntervalSec, 5)
+	cfg.TemperatureIntervalSec = envInterval("TEMPERATURE_INTERVAL_SEC", cfg.TemperatureIntervalSec, 10)
+	cfg.DiskUsageIntervalSec = envInterval("DISK_USAGE_INTERVAL_SEC", cfg.DiskUsageIntervalSec, 30)
+	cfg.DockerIntervalSec = envInterval("DOCKER_INTERVAL_SEC", cfg.DockerIntervalSec, 5)
+
 	cfg.SSHWatchEnabled = envBool("SSH_WATCH_ENABLED", cfg.SSHWatchEnabled)
 	cfg.SSHLogPath = envString("SSH_LOG_PATH", cfg.SSHLogPath)
 
@@ -160,6 +189,17 @@ func envBool(key string, def bool) bool {
 		log.Fatalf("%s=%q: not a boolean (use true/false)", key, v)
 	}
 	return b
+}
+
+func envInterval(key string, value, def int) int {
+	seconds := envInt(key, value)
+	if seconds == 0 {
+		return def
+	}
+	if seconds < 1 || int64(seconds) > int64(math.MaxInt64/time.Second) {
+		log.Fatalf("%s=%d: expected a positive interval in seconds or 0 for default", key, seconds)
+	}
+	return seconds
 }
 
 func envInt(key string, def int) int {

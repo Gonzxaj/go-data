@@ -18,8 +18,7 @@ type procSample struct {
 }
 
 // ProcessCollector tracks per-PID CPU ticks across calls to compute %CPU,
-// mirroring what apps.plugin/top do. It is meant to be called once per
-// system-metrics tick (same cadence as SystemCollector).
+// mirroring what apps.plugin/top do.
 //
 // procPath is "/proc" when unmounted, or a mounted host /proc (e.g.
 // "/hostproc"). Unlike /proc/net/*, /proc/<pid>/stat isn't scoped per

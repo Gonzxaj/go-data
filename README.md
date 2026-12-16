@@ -161,6 +161,25 @@ All settings can be set as environment variables (they override
 | `AUTH_PASSWORD` | `basic`: the password. `session`: password of that first admin (min. 8 chars). | — |
 | `AUTH_ENABLED` | Deprecated, kept for existing deployments: when `AUTH_MODE` is unset, `true` means `basic`. | `false` |
 
+### Collection intervals
+
+Intervals are whole seconds. Set a key to zero or omit it to use its default.
+Each group starts immediately. System history still records one snapshot per
+second, repeating the last values between reads. Docker refreshes separately.
+
+| JSON key | Environment variable | Default (seconds) |
+|---|---|---:|
+| `cpu_interval_sec` | `CPU_INTERVAL_SEC` | 1 |
+| `ram_interval_sec` | `RAM_INTERVAL_SEC` | 1 |
+| `net_interval_sec` | `NET_INTERVAL_SEC` | 1 |
+| `disk_io_interval_sec` | `DISK_IO_INTERVAL_SEC` | 1 |
+| `sockets_interval_sec` | `SOCKETS_INTERVAL_SEC` | 1 |
+| `load_interval_sec` | `LOAD_INTERVAL_SEC` | 5 |
+| `processes_interval_sec` | `PROCESSES_INTERVAL_SEC` | 5 |
+| `temperature_interval_sec` | `TEMPERATURE_INTERVAL_SEC` | 10 |
+| `disk_usage_interval_sec` | `DISK_USAGE_INTERVAL_SEC` | 30 |
+| `docker_interval_sec` | `DOCKER_INTERVAL_SEC` | 5 |
+
 ### Login modes
 
 - **`none`** — no login at all. Only use it on a trusted network; it's
