@@ -2,18 +2,16 @@ package api
 
 import (
 	"go-data/internal/domain"
+	"go-data/internal/storage"
 	"net/http"
+	"slices"
 	"strconv"
 )
 
 // Stats returns the latest snapshot.
 func (h *Handler) Stats(w http.ResponseWriter, r *http.Request) {
-	all := h.Mem.GetAll()
-	if len(all) == 0 {
-		writeJSON(w, domain.Metrics{})
-		return
-	}
-	writeJSON(w, all[len(all)-1])
+	latest, _ := h.Mem.Latest()
+	writeJSON(w, latest)
 }
 
 type historyPoint struct {
@@ -36,37 +34,27 @@ func (h *Handler) History(w http.ResponseWriter, r *http.Request) {
 		points = 60
 	}
 
-	all := h.Mem.GetAll()
-	type sample struct {
-		t float64
-		v float64
-	}
-	var samples []sample
-	for _, m := range all {
+	samples := make([]historyPoint, 0, storage.HistoryCapacity)
+	h.Mem.Range(func(m domain.Metrics) {
 		if v, ok := metricValue(m, metric, selector); ok {
-			samples = append(samples, sample{t: float64(m.Time.Unix()), v: v})
+			samples = append(samples, historyPoint{Time: m.Time.Unix(), Value: v})
 		}
-	}
+	})
 
+	// Each average replaces an already consumed sample.
 	var out []historyPoint
 	if len(samples) > 0 {
-		bucketSize := len(samples) / points
-		if bucketSize < 1 {
-			bucketSize = 1
+		out = samples[:0]
+	}
+	bucketSize := max(1, len(samples)/points)
+	for bucket := range slices.Chunk(samples, bucketSize) {
+		var sumV, sumT float64
+		for _, s := range bucket {
+			sumV += s.Value
+			sumT += float64(s.Time)
 		}
-		for i := 0; i < len(samples); i += bucketSize {
-			end := i + bucketSize
-			if end > len(samples) {
-				end = len(samples)
-			}
-			var sumV, sumT float64
-			for _, s := range samples[i:end] {
-				sumV += s.v
-				sumT += s.t
-			}
-			n := float64(end - i)
-			out = append(out, historyPoint{Time: int64(sumT / n), Value: sumV / n})
-		}
+		n := float64(len(bucket))
+		out = append(out, historyPoint{Time: int64(sumT / n), Value: sumV / n})
 	}
 
 	writeJSON(w, historyResponse{Metric: metric, Points: out})
