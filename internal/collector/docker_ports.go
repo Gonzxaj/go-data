@@ -35,8 +35,8 @@ func dedupePorts(ports []domain.Port) []domain.Port {
 // buildPortChips collapses runs of >=3 consecutive sequential ports (same
 // proto, same host/container offset) into a single range chip, mirroring
 // what the frontend used to do in JS against raw Docker port arrays.
-func buildPortChips(ports []domain.Port) []domain.PortChip {
-	uniq := dedupePorts(ports)
+// The input must already be deduplicated and sorted.
+func buildPortChips(uniq []domain.Port) []domain.PortChip {
 	var chips []domain.PortChip
 
 	offsetOf := func(p domain.Port) (int, bool) {

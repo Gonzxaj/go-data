@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go-data/internal/domain"
+	"go/version"
 	"io"
 	"log"
 	"maps"
@@ -21,7 +22,10 @@ const dockerSocket = "/var/run/docker.sock"
 // DockerCollector talks to the Docker Engine API over its unix socket,
 // polling on its own cadence (independent from the 1s system-metrics tick).
 type DockerCollector struct {
-	httpc *http.Client
+	httpc         *http.Client
+	oneShot       bool
+	sizes         map[string]containerSizes
+	lastSizeFetch time.Time
 
 	mu         sync.RWMutex
 	containers []domain.Container
@@ -69,29 +73,40 @@ func newDockerHTTPClient() *http.Client {
 // NewDockerCollector fails fast if the Docker socket isn't reachable, so
 // app.Build can degrade to "no containers" instead of crashing.
 func NewDockerCollector() (*DockerCollector, error) {
+	return newDockerCollector(newDockerHTTPClient())
+}
+
+func newDockerCollector(client *http.Client) (*DockerCollector, error) {
 	c := &DockerCollector{
-		httpc:        newDockerHTTPClient(),
+		httpc:        client,
+		sizes:        map[string]containerSizes{},
 		prevStats:    map[string]dockerPrevSample{},
 		lastInspect:  map[string]time.Time{},
 		inspectCache: map[string]inspectMeta{},
 		volSizes:     map[string]int64{},
 	}
-	if _, err := c.get("/_ping"); err != nil {
+	if err := c.get("/_ping", nil); err != nil {
 		return nil, fmt.Errorf("docker socket unreachable: %w", err)
 	}
 	return c, nil
 }
 
-func (d *DockerCollector) get(path string) ([]byte, error) {
+func (d *DockerCollector) get(path string, dst any) error {
 	resp, err := d.httpc.Get("http://unix" + path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("docker api %s: status %d", path, resp.StatusCode)
+		return fmt.Errorf("docker api %s: status %d", path, resp.StatusCode)
 	}
-	return io.ReadAll(resp.Body)
+	if dst == nil {
+		// Only opt into one-shot stats when _ping advertises API 1.41 or newer.
+		d.oneShot = version.Compare("go"+resp.Header.Get("API-Version"), "go1.41") >= 0
+		_, err := io.Copy(io.Discard, resp.Body)
+		return err
+	}
+	return json.NewDecoder(resp.Body).Decode(dst)
 }
 
 // Run polls the Docker API on the given cadence until ctx is cancelled.
@@ -119,29 +134,37 @@ func (d *DockerCollector) Snapshot() []domain.Container {
 }
 
 func (d *DockerCollector) refresh() {
-	raw, err := d.get("/containers/json?all=true&size=true")
-	if err != nil {
+	path := "/containers/json?all=true"
+	fetchSizes := time.Since(d.lastSizeFetch) >= 15*time.Second
+	if fetchSizes {
+		path += "&size=true"
+	}
+	var items []containerListItem
+	if err := d.get(path, &items); err != nil {
 		log.Printf("docker: list containers: %v", err)
 		return
 	}
-	var items []containerListItem
-	if err := json.Unmarshal(raw, &items); err != nil {
-		log.Printf("docker: decode container list: %v", err)
-		return
+	if fetchSizes {
+		d.lastSizeFetch = time.Now()
 	}
 
 	if time.Since(d.lastVolFetch) > 15*time.Second {
 		d.refreshVolumeSizes()
 	}
 
-	now := time.Now()
 	out := make([]domain.Container, 0, len(items))
 	seen := make(map[string]bool, len(items))
 	for _, item := range items {
 		seen[item.ID] = true
-		out = append(out, d.buildContainer(item, now))
+		if fetchSizes {
+			d.sizes[item.ID] = item.containerSizes
+		} else {
+			item.containerSizes = d.sizes[item.ID]
+		}
+		out = append(out, d.buildContainer(item))
 	}
 	// drop per-container caches of removed containers, or they grow forever
+	maps.DeleteFunc(d.sizes, func(id string, _ containerSizes) bool { return !seen[id] })
 	maps.DeleteFunc(d.prevStats, func(id string, _ dockerPrevSample) bool { return !seen[id] })
 	maps.DeleteFunc(d.lastInspect, func(id string, _ time.Time) bool { return !seen[id] })
 	maps.DeleteFunc(d.inspectCache, func(id string, _ inspectMeta) bool { return !seen[id] })
@@ -151,7 +174,7 @@ func (d *DockerCollector) refresh() {
 	d.mu.Unlock()
 }
 
-func (d *DockerCollector) buildContainer(item containerListItem, now time.Time) domain.Container {
+func (d *DockerCollector) buildContainer(item containerListItem) domain.Container {
 	name := item.name()
 	ports := make([]domain.Port, 0, len(item.Ports))
 	for _, p := range item.Ports {
@@ -165,7 +188,7 @@ func (d *DockerCollector) buildContainer(item containerListItem, now time.Time) 
 	c := domain.Container{
 		ID: item.ID, Name: name, Image: item.Image,
 		State: item.State, Status: item.Status,
-		Ports: deduped, PortChips: buildPortChips(ports),
+		Ports: deduped, PortChips: buildPortChips(deduped),
 		SizeRwBytes: item.SizeRw,
 	}
 
@@ -174,7 +197,7 @@ func (d *DockerCollector) buildContainer(item containerListItem, now time.Time) 
 		c.Health = meta.health
 	}
 	if item.State == "running" {
-		d.attachLiveStats(&c, item.ID, now)
+		d.attachLiveStats(&c, item.ID)
 	}
 
 	var volBytes int64
@@ -198,16 +221,17 @@ func (d *DockerCollector) buildContainer(item containerListItem, now time.Time) 
 	return c
 }
 
-func (d *DockerCollector) attachLiveStats(c *domain.Container, id string, now time.Time) {
-	raw, err := d.get("/containers/" + id + "/stats?stream=false")
-	if err != nil {
-		return
+func (d *DockerCollector) attachLiveStats(c *domain.Container, id string) {
+	path := "/containers/" + id + "/stats?stream=false"
+	if d.oneShot {
+		path += "&one-shot=true"
 	}
 	var s containerStatsResp
-	if err := json.Unmarshal(raw, &s); err != nil {
+	if err := d.get(path, &s); err != nil {
 		return
 	}
 
+	now := time.Now()
 	blkRead, blkWrite := s.blkioTotals()
 	var netRx, netTx uint64
 	for _, n := range s.Networks {
@@ -265,12 +289,8 @@ func prevOr(ok bool, v uint64) uint64 {
 
 func (d *DockerCollector) inspectOne(id string) {
 	d.lastInspect[id] = time.Now()
-	raw, err := d.get("/containers/" + id + "/json")
-	if err != nil {
-		return
-	}
 	var resp inspectResp
-	if err := json.Unmarshal(raw, &resp); err != nil {
+	if err := d.get("/containers/"+id+"/json", &resp); err != nil {
 		return
 	}
 	meta := inspectMeta{restartCount: resp.RestartCount}
@@ -282,12 +302,8 @@ func (d *DockerCollector) inspectOne(id string) {
 
 func (d *DockerCollector) refreshVolumeSizes() {
 	d.lastVolFetch = time.Now()
-	raw, err := d.get("/system/df")
-	if err != nil {
-		return
-	}
 	var resp systemDFResp
-	if err := json.Unmarshal(raw, &resp); err != nil {
+	if err := d.get("/system/df", &resp); err != nil {
 		return
 	}
 	sizes := map[string]int64{}
@@ -301,14 +317,19 @@ func (d *DockerCollector) refreshVolumeSizes() {
 
 // ---- Docker Engine API response shapes (only the fields we use) ----
 
+type containerSizes struct {
+	SizeRw     int64 `json:"SizeRw"`
+	SizeRootFs int64 `json:"SizeRootFs"`
+}
+
 type containerListItem struct {
-	ID     string        `json:"Id"`
-	Names  []string      `json:"Names"`
-	Image  string        `json:"Image"`
-	State  string        `json:"State"`
-	Status string        `json:"Status"`
-	Ports  []dockerPort  `json:"Ports"`
-	SizeRw int64         `json:"SizeRw"`
+	ID     string       `json:"Id"`
+	Names  []string     `json:"Names"`
+	Image  string       `json:"Image"`
+	State  string       `json:"State"`
+	Status string       `json:"Status"`
+	Ports  []dockerPort `json:"Ports"`
+	containerSizes
 	Mounts []dockerMount `json:"Mounts"`
 }
 
