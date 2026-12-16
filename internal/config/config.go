@@ -18,6 +18,9 @@ type Config struct {
 	// reverse proxy; empty = all interfaces.
 	ListenAddr string `json:"listen_addr,omitempty"`
 
+	PprofEnabled bool   `json:"pprof_enabled"`
+	PprofAddr    string `json:"pprof_addr,omitempty"`
+
 	// UseInflux persists metrics to InfluxDB in addition to the in-memory
 	// ring buffer. The memory buffer itself is not optional: /api/stats and
 	// /api/history always read from it, since it's what makes the live
@@ -78,6 +81,11 @@ func Load() Config {
 
 	cfg.Port = envInt("PORT", cfg.Port)
 	cfg.ListenAddr = envString("LISTEN_ADDR", cfg.ListenAddr)
+	cfg.PprofEnabled = envBool("PPROF_ENABLED", cfg.PprofEnabled)
+	cfg.PprofAddr = envString("PPROF_ADDR", cfg.PprofAddr)
+	if cfg.PprofAddr == "" {
+		cfg.PprofAddr = "127.0.0.1:6060"
+	}
 	if cfg.Port == 0 {
 		cfg.Port = 9000
 	}

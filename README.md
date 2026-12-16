@@ -137,6 +137,8 @@ All settings can be set as environment variables (they override
 
 | Variable | What it does | Default |
 |---|---|---|
+| `PPROF_ENABLED` (`pprof_enabled`) | Serve Go profiles at `/debug/pprof/` on a separate, unauthenticated listener. | `false` |
+| `PPROF_ADDR` (`pprof_addr`) | Profiling bind address. Keep it on loopback to avoid exposing sensitive data. | `127.0.0.1:6060` |
 | `USE_INFLUX` | Also persist metrics to InfluxDB (long-term history). Without it, metrics still work but only keep ~5 minutes in memory. | `false` |
 | `INFLUX_URL` | InfluxDB URL. | — |
 | `INFLUX_TOKEN` | InfluxDB auth token. | — |

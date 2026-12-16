@@ -113,12 +113,7 @@ func Build(cfg config.Config) {
 		Conn:   connWatcher,
 		NetMon: netMonitor,
 	}
-	mux := http.NewServeMux()
-	h.Register(mux)
-	if err := web.Register(mux, "web/templates", host); err != nil {
-		log.Fatalf("render pages: %v", err)
-	}
-	mux.Handle("/", http.FileServer(noDirListing{http.Dir("web/static")}))
+	mux := publicMux(h)
 
 	var handler http.Handler = mux
 	switch cfg.AuthMode {
@@ -152,7 +147,20 @@ func Build(cfg config.Config) {
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    64 << 10,
 	}
+	if cfg.PprofEnabled {
+		startPprof(cfg.PprofAddr)
+	}
 	log.Fatal(srv.ListenAndServe())
+}
+
+func publicMux(h *api.Handler) *http.ServeMux {
+	mux := http.NewServeMux()
+	h.Register(mux)
+	if err := web.Register(mux, "web/templates", h.Host); err != nil {
+		log.Fatalf("render pages: %v", err)
+	}
+	mux.Handle("/", http.FileServer(noDirListing{http.Dir("web/static")}))
+	return mux
 }
 
 // secureHeaders blocks framing (clickjacking), MIME sniffing and, via CSP,
