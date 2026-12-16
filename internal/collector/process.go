@@ -1,12 +1,13 @@
 package collector
 
 import (
+	"bytes"
 	"go-data/internal/domain"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -43,13 +44,14 @@ func (p *ProcessCollector) Top(n int) []domain.ProcessInfo {
 	now := time.Now()
 	cur := map[int]procSample{}
 	var out []domain.ProcessInfo
+	var buf [1024]byte
 
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
 		if err != nil {
 			continue
 		}
-		name, ticks, ok := readProcStat(p.procPath, pid)
+		name, ticks, ok := readProcStat(p.procPath, pid, buf[:])
 		if !ok {
 			continue
 		}
@@ -77,31 +79,46 @@ func (p *ProcessCollector) Top(n int) []domain.ProcessInfo {
 	// History should retain only the winners, without their full stat lines.
 	top := make([]domain.ProcessInfo, min(n, len(out)))
 	copy(top, out)
-	for i := range top {
-		top[i].Name = strings.Clone(top[i].Name)
-	}
 	return top
 }
 
 // readProcStat parses /proc/<pid>/stat, returning comm and utime+stime ticks.
-func readProcStat(procPath string, pid int) (name string, ticks uint64, ok bool) {
-	data, err := os.ReadFile(filepath.Join(procPath, strconv.Itoa(pid), "stat"))
+func readProcStat(procPath string, pid int, buf []byte) (name string, ticks uint64, ok bool) {
+	f, err := os.Open(filepath.Join(procPath, strconv.Itoa(pid), "stat"))
 	if err != nil {
 		return "", 0, false
 	}
-	line := string(data)
-	open := strings.IndexByte(line, '(')
-	close := strings.LastIndexByte(line, ')')
-	if open < 0 || close < 0 || close < open {
+	defer f.Close()
+	n, err := f.Read(buf)
+	if err != nil && err != io.EOF {
 		return "", 0, false
 	}
-	name = line[open+1 : close]
-	rest := strings.Fields(line[close+1:])
-	// rest[0]=state, [1]=ppid, ... [11]=utime, [12]=stime (0-indexed from state)
-	if len(rest) < 13 {
+	line := buf[:n]
+	if n == len(buf) || (n > 0 && line[n-1] != '\n') {
+		// A long stat line may extend past the scan buffer.
+		tail, err := io.ReadAll(f)
+		if err != nil {
+			return "", 0, false
+		}
+		line = append(line, tail...)
+	}
+	open := bytes.IndexByte(line, '(')
+	close := bytes.LastIndexByte(line, ')')
+	if open < 0 || close < open {
 		return "", 0, false
 	}
-	utime, _ := strconv.ParseUint(rest[11], 10, 64)
-	stime, _ := strconv.ParseUint(rest[12], 10, 64)
-	return name, utime + stime, true
+
+	// Count from state (field 0) and stop after utime and stime.
+	i := 0
+	for field := range bytes.FieldsSeq(line[close+1:]) {
+		switch i {
+		case 11:
+			ticks, _ = strconv.ParseUint(string(field), 10, 64)
+		case 12:
+			stime, _ := strconv.ParseUint(string(field), 10, 64)
+			return string(line[open+1 : close]), ticks + stime, true
+		}
+		i++
+	}
+	return "", 0, false
 }
