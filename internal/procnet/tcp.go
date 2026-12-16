@@ -1,5 +1,5 @@
 // Package procnet parses Linux's /proc/net/{tcp,tcp6,udp,udp6} socket
-// tables. It's stateless, pure parsing — no policy (which ports matter,
+// tables. No policy (which ports matter,
 // what counts as "watched") lives here, so it can be shared by anything
 // that needs a raw view of the kernel's socket tables.
 package procnet

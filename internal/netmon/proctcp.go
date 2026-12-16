@@ -36,7 +36,7 @@ func newProcTCPFallback(procPath string) *procTCPFallback {
 func (p *procTCPFallback) dump() []rawFlow {
 	var flows []rawFlow
 	for _, path := range procFiles(p.procPath, "tcp") {
-		for _, e := range procnet.ReadEntries(path) {
+		for _, e := range procnet.ReadEntriesShared(path) {
 			if e.State != procnet.TCPEstablished {
 				continue
 			}
@@ -64,14 +64,14 @@ func procFiles(procPath, proto string) []string {
 func boundPorts(procPath string) (tcp map[int]bool, udp map[int]bool) {
 	tcp, udp = map[int]bool{}, map[int]bool{}
 	for _, path := range procFiles(procPath, "tcp") {
-		for _, e := range procnet.ReadEntries(path) {
+		for _, e := range procnet.ReadEntriesShared(path) {
 			if e.State == procnet.TCPListen && !e.LocalIP.IsLoopback() {
 				tcp[e.LocalPort] = true
 			}
 		}
 	}
 	for _, path := range procFiles(procPath, "udp") {
-		for _, e := range procnet.ReadEntries(path) {
+		for _, e := range procnet.ReadEntriesShared(path) {
 			if e.RemotePort == 0 && !e.LocalIP.IsLoopback() {
 				udp[e.LocalPort] = true
 			}

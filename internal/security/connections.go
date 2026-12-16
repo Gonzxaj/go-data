@@ -70,7 +70,7 @@ func (w *ConnWatcher) tcpFiles() []string {
 func (w *ConnWatcher) poll() {
 	var entries []procnet.Entry
 	for _, path := range w.tcpFiles() {
-		entries = append(entries, procnet.ReadEntries(path)...)
+		entries = append(entries, procnet.ReadEntriesShared(path)...)
 	}
 
 	watched := map[int]bool{}
