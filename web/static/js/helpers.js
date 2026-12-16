@@ -69,9 +69,17 @@ async function fetchJSON(path) {
   if (!res.ok) throw new Error(res.status);
   return res.json();
 }
-async function fetchHistory(metric, of) {
-  const qs = new URLSearchParams({ metric, points: HISTORY_POINTS });
-  if (of) qs.set("of", of);
+function createHistoryFetcher() {
+  const requests = new Map();
+  return function fetchHistory(metric, of) {
+    const qs = new URLSearchParams({ metric, points: HISTORY_POINTS });
+    if (of) qs.set("of", of);
+    const key = qs.toString();
+    if (!requests.has(key)) requests.set(key, loadHistory(key));
+    return requests.get(key);
+  };
+}
+async function loadHistory(qs) {
   try {
     const json = await fetchJSON(`/api/history?${qs}`);
     const points = json.points || [];

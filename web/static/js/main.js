@@ -25,8 +25,20 @@ setInterval(updateClock, 1000);
 const dotEl = document.getElementById("dot");
 const statusEl = document.getElementById("status");
 let tickCount = 0;
+let tickRunning = false;
 
 async function tick() {
+  if (tickRunning) return;
+  tickRunning = true;
+  try {
+    await refreshDashboard();
+  } finally {
+    tickRunning = false;
+  }
+}
+
+async function refreshDashboard() {
+  const fetchHistory = createHistoryFetcher();
   tickCount++;
   if (tickCount === 1 || tickCount % REDISCOVER_EVERY === 0) {
     await tickSysInfo();
