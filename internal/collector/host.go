@@ -3,9 +3,7 @@ package collector
 import (
 	"go-data/internal/domain"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -20,7 +18,7 @@ import (
 // values regardless of containerization.
 func CollectHostInfo(hostProcPath, hostRootPath string) domain.HostInfo {
 	hostname, _ := os.Hostname()
-	osName, osVersion := readOSRelease()
+	osName, osVersion := readOSRelease(hostRootPath)
 	cpuVendor, cpuModel := readCPUIdentity()
 	cpuMHz, cpuMHzIsMax := readCPUMHz()
 	ram, _ := readMemInfo()
@@ -41,15 +39,20 @@ func CollectHostInfo(hostProcPath, hostRootPath string) domain.HostInfo {
 		CPUMHzMax: cpuMHzIsMax,
 
 		RAMTotalKB:      ram.TotalKB,
-		RAMFrequencyMHz: readRAMFrequencyMHz(),
+		RAMFrequencyMHz: readRAMFrequencyMHz(hostRootPath),
 
 		Disks:      readDiskInfo(hostProcPath, hostRootPath),
 		USBDevices: readUSBDevices(),
 	}
 }
 
-func readOSRelease() (name, version string) {
-	data, err := os.ReadFile("/etc/os-release")
+// readOSRelease prefers the host's os-release (via the host root mount) over
+// the container image's own, which would report the base image instead.
+func readOSRelease(hostRootPath string) (name, version string) {
+	data, err := os.ReadFile(filepath.Join(hostRootPath, "etc/os-release"))
+	if err != nil {
+		data, err = os.ReadFile("/etc/os-release")
+	}
 	if err != nil {
 		return "", ""
 	}
@@ -180,23 +183,65 @@ func readCPUMHz() (mhz float64, isMax bool) {
 }
 
 // readRAMFrequencyMHz is best-effort: DIMM speed isn't exposed via /proc or
-// /sys, only via SMBIOS (dmidecode), which needs the binary present and
-// /dev/mem access — typically unavailable in an unprivileged container, in
-// which case this returns 0 and the frontend shows "N/D".
-func readRAMFrequencyMHz() float64 {
-	path, err := exec.LookPath("dmidecode")
-	if err != nil {
-		return 0
+// /sys files, only via the raw SMBIOS table. It reads
+// /sys/firmware/dmi/tables/DMI (Docker masks /sys/firmware, so the copy under
+// hostRootPath, i.e. /hostfs, is tried second) and parses the Memory Device
+// (type 17) records in pure Go — no dmidecode binary. Returns MT/s, or 0 on
+// any error, in which case the frontend shows "N/D".
+func readRAMFrequencyMHz(hostRootPath string) float64 {
+	const rel = "/sys/firmware/dmi/tables/DMI"
+	paths := []string{rel}
+	if hostRootPath != "" {
+		paths = append(paths, filepath.Join(hostRootPath, rel))
 	}
-	out, err := exec.Command(path, "-t", "17").Output()
-	if err != nil {
-		return 0
-	}
-	re := regexp.MustCompile(`(?:Configured Memory Speed|Speed):\s*(\d+)\s*(?:MHz|MT/s)`)
-	for _, m := range re.FindAllStringSubmatch(string(out), -1) {
-		if v, err := strconv.ParseFloat(m[1], 64); err == nil && v > 0 {
-			return v
+	for _, p := range paths {
+		if data, err := os.ReadFile(p); err == nil {
+			if v := parseSMBIOSRAMSpeed(data); v > 0 {
+				return v
+			}
 		}
+	}
+	return 0
+}
+
+// parseSMBIOSRAMSpeed walks the SMBIOS structure table and returns the first
+// nonzero DIMM speed (configured preferred over rated), or 0 if none/malformed.
+func parseSMBIOSRAMSpeed(t []byte) float64 {
+	u16 := func(b []byte, o int) uint32 { return uint32(b[o]) | uint32(b[o+1])<<8 }
+	// speed returns the WORD at off, or the extended DWORD at extOff when the
+	// WORD is 0xFFFF, only where the record's formatted area covers them.
+	speed := func(s []byte, off, extOff int) uint32 {
+		if len(s) < off+2 {
+			return 0
+		}
+		v := u16(s, off)
+		if v == 0xFFFF && len(s) >= extOff+4 {
+			return u16(s, extOff) | u16(s, extOff+2)<<16
+		}
+		if v == 0xFFFF {
+			return 0
+		}
+		return v
+	}
+	for i := 0; i+4 <= len(t); {
+		typ, n := t[i], int(t[i+1])
+		if typ == 127 || n < 4 || i+n > len(t) {
+			return 0
+		}
+		if typ == 17 {
+			s := t[i : i+n]
+			if v := speed(s, 0x20, 0x58); v > 0 {
+				return float64(v)
+			}
+			if v := speed(s, 0x15, 0x54); v > 0 {
+				return float64(v)
+			}
+		}
+		i += n
+		for i+2 <= len(t) && (t[i] != 0 || t[i+1] != 0) { // skip string-set up to double NUL
+			i++
+		}
+		i += 2
 	}
 	return 0
 }
