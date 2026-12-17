@@ -1,18 +1,161 @@
 # go-data
 
 A lightweight self-hosted monitoring system in Go (CPU, RAM, disk, network,
-temperature, Docker, SSH attempts, incoming connections). One binary, one
-web dashboard.
+temperature, Docker, SSH attempts, connections). One binary, one
+web dashboard, around 10 MB of RAM (static binary on `distroless/static`).
 
-Docker image: `gonzxa/go-data`.
+Docker image: `gonzxa/go-data`. Source: https://github.com/gonzxa/go-data
 
 ## Run it
 
-```bash
-docker compose up -d
+Save this as `docker-compose.yml`, next to a `.env` file (below), and run
+`docker compose up -d`. Dashboard: `http://localhost:19245`
+
+```yaml
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  app:
+    image: gonzxa/go-data:latest
+    # Host networking so the conntrack netlink socket sees the HOST's
+    # network namespace (all containers' traffic), not just this one.
+    # Docker ignores `ports:` in this mode; PORT sets the listen port.
+    network_mode: host
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN        # conntrack netlink socket
+      - DAC_READ_SEARCH  # auth.log, DMI, statfs under /hostfs
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      # No docker.sock here: the Docker tab goes through docker-proxy,
+      # which only allows read-only GETs.
+      - /var/log:/var/log:ro     # SSH watch
+      - /proc:/hostproc:ro       # connection watch, processes, partitions
+      - /:/hostfs:ro,rslave      # partition usage, host OS, RAM speed
+      - app-data:/app/data       # users, event logs
+    environment:
+      - PORT=19245
+      # Uncomment when only a reverse proxy / tunnel on this host should reach it.
+      # - LISTEN_ADDR=127.0.0.1
+      - USE_INFLUX=true
+      # Compose DNS (influx:8086) is unreachable from host networking.
+      - INFLUX_URL=http://localhost:19246
+      - INFLUX_TOKEN=${INFLUXDB_ADMIN_TOKEN}
+      - INFLUX_ORG=${INFLUXDB_ORG}
+      - INFLUX_BUCKET=${INFLUXDB_BUCKET}
+      - DOCKER_ENABLED=true
+      - DOCKER_HOST=tcp://127.0.0.1:2375
+      - SSH_WATCH_ENABLED=true
+      - CONN_WATCH_ENABLED=true
+      - CONN_WATCH_AUTO=true
+      - NETMON_ENABLED=true
+      - AUTH_MODE=${AUTH_MODE:-session}   # none | basic | session
+      - AUTH_USER=${AUTH_USER}
+      - AUTH_PASSWORD=${AUTH_PASSWORD}
+    depends_on:
+      # Wait until influx finishes its first-run setup + restart.
+      influx:
+        condition: service_healthy
+      docker-proxy:
+        condition: service_started
+    restart: unless-stopped
+    logging: *logging
+
+  # Optional: see "Docker access" below.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    # Read-only API subset: container list/stats/inspect + /system/df.
+    environment:
+      - CONTAINERS=1
+      - SYSTEM=1
+      - POST=0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      # Loopback only: Docker-published ports bypass ufw.
+      - "127.0.0.1:2375:2375"
+    restart: unless-stopped
+    logging: *logging
+
+  influx:
+    image: influxdb:2.10.3
+    ports:
+      # Loopback only: Docker-published ports bypass ufw.
+      - "127.0.0.1:19246:8086"
+    volumes:
+      - influx-data:/var/lib/influxdb2
+      - influx-config:/etc/influxdb2
+    environment:
+      # INIT_* only apply on first start (empty influx-data volume).
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=${INFLUXDB_USERNAME}
+      - DOCKER_INFLUXDB_INIT_PASSWORD=${INFLUXDB_PASSWORD}
+      - DOCKER_INFLUXDB_INIT_ORG=${INFLUXDB_ORG}
+      - DOCKER_INFLUXDB_INIT_BUCKET=${INFLUXDB_BUCKET}
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=${INFLUXDB_ADMIN_TOKEN}
+      - DOCKER_INFLUXDB_INIT_RETENTION=30d
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  app-data:
+  influx-data:
+  influx-config:
 ```
 
-Dashboard: `http://localhost:19245`
+`.env`:
+
+```bash
+INFLUXDB_USERNAME=admin
+INFLUXDB_PASSWORD=change-me-min-8-chars
+INFLUXDB_ORG=my-org
+INFLUXDB_BUCKET=metrics
+# Generate with: openssl rand -hex 32
+INFLUXDB_ADMIN_TOKEN=change-me-long-random-token
+
+AUTH_MODE=session
+AUTH_USER=admin
+AUTH_PASSWORD=change-me-min-8-chars
+```
+
+Any of the host mounts (and `docker-proxy`, and InfluxDB) can be dropped if
+you don't need that feature: the app degrades gracefully instead of
+crashing. Replace every `change-me` before exposing it to the internet, and
+put HTTPS in front (a reverse proxy or a tunnel).
+
+## Docker access: proxy (optional, recommended)
+
+The Docker tab only reads the Docker API, so there are two ways to give it
+access:
+
+- **Through `docker-proxy` (recommended).** The app talks to
+  [docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy)
+  over `DOCKER_HOST=tcp://127.0.0.1:2375`, and the proxy only lets
+  read-only `GET` requests for containers and system info through. Even if
+  the app were compromised, it could not start, stop or create containers.
+- **Mounting the socket directly.** Drop the `docker-proxy` service and
+  `DOCKER_HOST`, and add `- /var/run/docker.sock:/var/run/docker.sock:ro`
+  to the app's volumes. It works the same, but a `:ro` mount only protects
+  the socket file, not the API: whoever controls the app gets full Docker
+  access, which is root on the host.
+
+The proxy is published on loopback only, so other processes on the host can
+still read container info (names, env, labels) through it, but nothing on
+the network can.
 
 ## Configuration (environment variables)
 
@@ -28,15 +171,21 @@ again.
 | `INFLUX_TOKEN` | InfluxDB auth token. | — |
 | `INFLUX_ORG` | InfluxDB org. | — |
 | `INFLUX_BUCKET` | InfluxDB bucket. | — |
+| `PORT` | Port to listen on. | `9000` |
 | `DOCKER_ENABLED` | Show the Docker containers tab. | `true` |
 | `SSH_WATCH_ENABLED` | Log SSH login attempts (IP, user, success/fail) from the auth log. | `false` |
 | `SSH_LOG_PATH` | Custom auth log path. Leave empty to auto-detect. | auto |
 | `CONN_WATCH_ENABLED` | Log incoming connections (IP + port) — useful for game servers. | `false` |
 | `CONN_WATCH_AUTO` | Auto-detect which ports to watch (anything listening on a public address, e.g. a game server) instead of listing them by hand. | `true` |
 | `CONN_WATCH_PORTS` | Extra ports to always watch, comma-separated (e.g. `25565,7777`). | none |
+| `NETMON_ENABLED` | Network monitor: every connection (all ports, TCP+UDP) via conntrack, with a `/proc/net` fallback. Needs `NET_ADMIN` and host networking to see other containers' traffic. | `true` |
+| `NETMON_INTERVAL_SEC` | Network monitor poll interval. | `10` |
+| `NETMON_OUTBOUND` | Also track connections this host initiates (default: inbound only). | `false` |
+| `NETMON_IP_HISTORY_CAP` | Max remote IPs kept in the per-IP history. | `10000` |
 | `DISK_MOUNTS` | Which mount points to show in the Disk tab, comma-separated. Empty = auto-detect. | auto |
 | `DATA_DIR` | Where local logs (reboot history, SSH/connection events) are stored. | `./data` |
-| `HOST_PROC_PATH` | `/proc` path used for connection watching and the CPU top-processes list. Auto-detects `/hostproc` if mounted. | auto |
+| `HOST_PROC_PATH` | `/proc` path used for connection watching, the CPU top-processes list, and partition detection. Auto-detects `/hostproc` if mounted. | auto |
+| `HOST_ROOT_PATH` | Bind mount of the host's real `/`, used for partition usage, the host OS name and RAM speed. Auto-detects `/hostfs` if mounted. | auto |
 | `DOCKER_HOST` | Docker API to read from: `tcp://host:port` (a read-only socket proxy, recommended) or `unix:///path`. | `unix:///var/run/docker.sock` |
 | `LISTEN_ADDR` | Interface to bind, e.g. `127.0.0.1` behind a reverse proxy on the same host. | all |
 | `AUTH_MODE` | `session` (login page, `admin`/`viewer` accounts), `basic` (single-user HTTP Basic Auth) or `none` (open; must be set explicitly). | `session` |
@@ -45,76 +194,8 @@ again.
 
 `SSH_WATCH_ENABLED` needs `/var/log` mounted read-only into the container.
 `CONN_WATCH_ENABLED` needs the host's `/proc` mounted read-only (as
-`/hostproc`) — both are already set up in `docker-compose.yml`.
-
-## docker-compose.yml example
-
-Using the published image (no need to clone the source or build anything):
-
-```yaml
-services:
-  app:
-    image: gonzxa/go-data:latest
-    ports:
-      - "19245:9000"
-    cap_drop: [ALL]
-    cap_add: [NET_ADMIN, DAC_READ_SEARCH]
-    security_opt: ["no-new-privileges:true"]
-    read_only: true
-    tmpfs: [/tmp]
-    volumes:
-      - /var/log:/var/log:ro # SSH_WATCH_ENABLED
-      - /proc:/hostproc:ro # CONN_WATCH_ENABLED
-      - app-data:/app/data
-    environment:
-      - USE_INFLUX=true
-      - INFLUX_URL=http://influx:8086
-      - INFLUX_TOKEN=change-me
-      - INFLUX_ORG=my-org
-      - INFLUX_BUCKET=metrics
-      - DOCKER_ENABLED=true
-      - DOCKER_HOST=tcp://docker-proxy:2375   # Docker tab, read-only
-      - SSH_WATCH_ENABLED=true
-      - CONN_WATCH_ENABLED=true
-      - CONN_WATCH_AUTO=true
-      - AUTH_MODE=session
-      - AUTH_USER=admin
-      - AUTH_PASSWORD=change-me
-    depends_on:
-      - influx
-      - docker-proxy
-
-  # Never mount docker.sock into the app: even with :ro it accepts any API
-  # call, e.g. creating a privileged container (= root on the host).
-  docker-proxy:
-    image: tecnativa/docker-socket-proxy:0.3.0
-    environment: [CONTAINERS=1, SYSTEM=1, POST=0]
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-
-  influx:
-    image: influxdb:2.10.3
-    ports:
-      - "127.0.0.1:19246:8086"   # loopback only; the app uses influx:8086
-    environment:
-      - DOCKER_INFLUXDB_INIT_MODE=setup
-      - DOCKER_INFLUXDB_INIT_USERNAME=admin
-      - DOCKER_INFLUXDB_INIT_PASSWORD=change-me
-      - DOCKER_INFLUXDB_INIT_ORG=my-org
-      - DOCKER_INFLUXDB_INIT_BUCKET=metrics
-      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=change-me
-
-volumes:
-  app-data:
-```
-
-`docker-proxy` and the `/var/log`, `/proc` mounts can be
-dropped if you don't need that tab — the app degrades gracefully (that
-feature just won't show data) instead of crashing.
-
-Don't use `admin123`-style values for real — replace `change-me` with your
-own token/password before running this anywhere reachable from the internet,
-and put HTTPS (a reverse proxy) in front.
+`/hostproc`). Partition usage needs the host's `/` mounted read-only (as
+`/hostfs`). All three are already set up in the example above.
 
 ## API
 
@@ -239,3 +320,17 @@ watched port (not repeated every poll while the connection stays open).
 ```json
 { "events": [{ "time": "2026-07-31T21:06:00Z", "ip": "190.2.3.4", "local_port": 25565 }], "enabled": true }
 ```
+
+### `GET /api/network/*`
+
+Network monitor endpoints (need `NETMON_ENABLED`). Each returns
+`enabled: false` with an empty list when it is off.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/network/summary` | Active connections: TCP/UDP, inbound/outbound, unique IPs |
+| `GET /api/network/connections` | Current connections |
+| `GET /api/network/top?by=ip\|port&n=10` | Top remote IPs or ports by connection count |
+| `GET /api/network/events?n=200` | Recent new-connection events |
+| `GET /api/network/ip-history?n=200` | History of remote IPs seen |
+| `GET /api/network/history?metric=<key>&points=60` | Sparkline data for network monitor metrics |
