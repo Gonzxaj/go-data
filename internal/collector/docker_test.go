@@ -1,12 +1,14 @@
 package collector
 
 import (
+	"context"
 	"fmt"
 	"go-data/internal/domain"
 	"net/http"
 	"net/http/httptest"
 	"slices"
-
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -94,11 +96,7 @@ func fakeDocker(t *testing.T, api string, handler http.HandlerFunc) *DockerColle
 			handler(w, r)
 		}
 	})
-	d, err := newDockerCollector(&http.Client{Transport: transport})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return d
+	return newDockerCollector(&http.Client{Transport: transport})
 }
 
 func TestDockerSizesAndPorts(t *testing.T) {
@@ -199,5 +197,44 @@ func BenchmarkDockerPorts(b *testing.B) {
 				buildPortChips(uniq)
 			}
 		})
+	}
+}
+
+// Boot race: docker-proxy not listening yet. The collector must report the
+// outage, then recover on its own (or via Retry) once the API answers.
+func TestDockerRecoversAfterUnreachable(t *testing.T) {
+	var up atomic.Bool
+	transport := dockerTransport(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		switch r.URL.Path {
+		case "/_ping":
+			fmt.Fprint(w, "OK")
+		case "/containers/json":
+			fmt.Fprint(w, `[{"Id":"a","Names":["/web"],"State":"running"}]`)
+		default:
+			fmt.Fprint(w, "{}")
+		}
+	})
+	d := newDockerCollector(&http.Client{Transport: transport})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx, time.Hour) // only Retry drives refreshes after the first one
+
+	d.Retry(ctx)
+	if ok, msg := d.Status(); ok || !strings.Contains(msg, "unreachable") {
+		t.Fatalf("want unreachable, got ok=%v %q", ok, msg)
+	}
+	up.Store(true)
+	d.Retry(ctx)
+	if ok, msg := d.Status(); !ok || len(d.Snapshot()) != 1 {
+		t.Fatalf("want recovered with 1 container, got ok=%v %q %d", ok, msg, len(d.Snapshot()))
+	}
+	up.Store(false)
+	d.Retry(ctx)
+	if ok, _ := d.Status(); ok || len(d.Snapshot()) != 0 {
+		t.Fatal("want outage reported and stale containers dropped")
 	}
 }

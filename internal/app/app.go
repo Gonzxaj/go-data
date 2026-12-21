@@ -45,12 +45,8 @@ func Build(cfg config.Config) {
 
 	var dockerCollector *collector.DockerCollector
 	if cfg.DockerEnabled {
-		if dc, err := collector.NewDockerCollector(); err == nil {
-			dockerCollector = dc
-			go dockerCollector.Run(context.Background(), time.Duration(cfg.DockerIntervalSec)*time.Second)
-		} else {
-			log.Printf("docker collector disabled: %v", err)
-		}
+		dockerCollector = collector.NewDockerCollector()
+		go dockerCollector.Run(context.Background(), time.Duration(cfg.DockerIntervalSec)*time.Second)
 	}
 
 	var sshWatcher *security.SSHWatcher
@@ -180,6 +176,9 @@ func secureHeaders(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
+		// revalidate every load (cheap 304 via Last-Modified) so browsers and
+		// proxies like Cloudflare never mix fresh HTML with stale JS after a deploy
+		h.Set("Cache-Control", "no-cache")
 		next.ServeHTTP(w, r)
 	})
 }

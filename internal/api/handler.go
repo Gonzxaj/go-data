@@ -28,6 +28,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/history", h.History)
 	mux.HandleFunc("/api/host", h.HostInfo)
 	mux.HandleFunc("/api/containers", h.Containers)
+	mux.HandleFunc("POST /api/containers/retry", h.ContainersRetry)
 	mux.HandleFunc("/api/alarms", h.AlarmsList)
 	mux.HandleFunc("/api/uptime/sessions", h.UptimeSessions)
 	mux.HandleFunc("/api/security/ssh", h.SSHEvents)

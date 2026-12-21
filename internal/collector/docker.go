@@ -3,6 +3,7 @@ package collector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go-data/internal/domain"
 	"go/version"
@@ -24,11 +25,14 @@ const dockerSocket = "/var/run/docker.sock"
 type DockerCollector struct {
 	httpc         *http.Client
 	oneShot       bool
+	pinged        bool               // only touched by the Run goroutine
+	kick          chan chan struct{} // Retry asks Run for an immediate refresh
 	sizes         map[string]containerSizes
 	lastSizeFetch time.Time
 
 	mu         sync.RWMutex
 	containers []domain.Container
+	lastErr    error // nil once the API answered; set while it is unreachable
 
 	prevStats    map[string]dockerPrevSample
 	lastInspect  map[string]time.Time
@@ -70,25 +74,67 @@ func newDockerHTTPClient() *http.Client {
 	}
 }
 
-// NewDockerCollector fails fast if the Docker socket isn't reachable, so
-// app.Build can degrade to "no containers" instead of crashing.
-func NewDockerCollector() (*DockerCollector, error) {
+// NewDockerCollector never fails: if the Docker API (or docker-proxy) isn't
+// up yet, Run keeps pinging it every tick, so a boot race doesn't leave the
+// Docker tab empty until the next restart.
+func NewDockerCollector() *DockerCollector {
 	return newDockerCollector(newDockerHTTPClient())
 }
 
-func newDockerCollector(client *http.Client) (*DockerCollector, error) {
-	c := &DockerCollector{
+func newDockerCollector(client *http.Client) *DockerCollector {
+	return &DockerCollector{
 		httpc:        client,
+		kick:         make(chan chan struct{}),
 		sizes:        map[string]containerSizes{},
 		prevStats:    map[string]dockerPrevSample{},
 		lastInspect:  map[string]time.Time{},
 		inspectCache: map[string]inspectMeta{},
 		volSizes:     map[string]int64{},
+		lastErr:      errors.New("connecting to the Docker API"),
 	}
-	if err := c.get("/_ping", nil); err != nil {
-		return nil, fmt.Errorf("docker socket unreachable: %w", err)
+}
+
+// Status reports whether the last poll reached the Docker API, and why not.
+func (d *DockerCollector) Status() (ok bool, errMsg string) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if d.lastErr != nil {
+		return false, d.lastErr.Error()
 	}
-	return c, nil
+	return true, ""
+}
+
+// Retry runs a refresh now (on the Run goroutine, so caches stay
+// single-writer) and waits for it, unless ctx ends first.
+func (d *DockerCollector) Retry(ctx context.Context) {
+	done := make(chan struct{})
+	select {
+	case d.kick <- done:
+	case <-ctx.Done():
+		return
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
+// setErr records the poll outcome; it logs only on transitions so a long
+// outage doesn't print a line every tick.
+func (d *DockerCollector) setErr(err error) {
+	d.mu.Lock()
+	prev := d.lastErr
+	d.lastErr = err
+	if err != nil {
+		d.containers = nil
+	}
+	d.mu.Unlock()
+	switch {
+	case err != nil && (prev == nil || prev.Error() != err.Error()):
+		log.Printf("docker: API unreachable, retrying every tick: %v", err)
+	case err == nil && prev != nil:
+		log.Printf("docker: connected")
+	}
 }
 
 func (d *DockerCollector) get(path string, dst any) error {
@@ -120,6 +166,9 @@ func (d *DockerCollector) Run(ctx context.Context, tick time.Duration) {
 			return
 		case <-t.C:
 			d.refresh()
+		case done := <-d.kick:
+			d.refresh()
+			close(done)
 		}
 	}
 }
@@ -134,6 +183,15 @@ func (d *DockerCollector) Snapshot() []domain.Container {
 }
 
 func (d *DockerCollector) refresh() {
+	// (Re-)ping until it answers: it also re-detects the API version after
+	// docker-proxy or the daemon comes back.
+	if !d.pinged {
+		if err := d.get("/_ping", nil); err != nil {
+			d.setErr(fmt.Errorf("docker socket unreachable: %w", err))
+			return
+		}
+		d.pinged = true
+	}
 	path := "/containers/json?all=true"
 	fetchSizes := time.Since(d.lastSizeFetch) >= 15*time.Second
 	if fetchSizes {
@@ -141,7 +199,8 @@ func (d *DockerCollector) refresh() {
 	}
 	var items []containerListItem
 	if err := d.get(path, &items); err != nil {
-		log.Printf("docker: list containers: %v", err)
+		d.pinged = false
+		d.setErr(fmt.Errorf("list containers: %w", err))
 		return
 	}
 	if fetchSizes {
@@ -172,6 +231,7 @@ func (d *DockerCollector) refresh() {
 	d.mu.Lock()
 	d.containers = out
 	d.mu.Unlock()
+	d.setErr(nil)
 }
 
 func (d *DockerCollector) buildContainer(item containerListItem) domain.Container {
