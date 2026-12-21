@@ -1,10 +1,10 @@
 // ---------- Seguridad ----------
 
 const SSH_ACTION_LABEL = {
-  accepted: "✔ acceso aceptado",
-  failed: "✖ password incorrecta",
-  invalid_user: "✖ usuario inválido",
-  closed: "◦ conexión cerrada",
+  accepted: "✔ login accepted",
+  failed: "✖ wrong password",
+  invalid_user: "✖ invalid user",
+  closed: "◦ connection closed",
 };
 
 async function tickSSH() {
@@ -15,28 +15,28 @@ async function tickSSH() {
     const json = await fetchJSON("/api/security/ssh");
     if (!json.enabled) {
       icon.style.color = "var(--muted)";
-      title.textContent = "SSH watch deshabilitado";
-      note.textContent = "activá ssh_watch_enabled en config.json";
-      setConnRows(document.getElementById("ssh-list"), [], "deshabilitado (activá ssh_watch_enabled en config.json)");
+      title.textContent = t("SSH watch disabled");
+      note.textContent = t("enable ssh_watch_enabled in config.json");
+      setConnRows(document.getElementById("ssh-list"), [], t("disabled (enable ssh_watch_enabled in config.json)"));
       return;
     }
     const events = json.events || [];
     if (!events.length) {
       icon.style.color = "";
-      title.textContent = "Sin intentos sospechosos";
-      note.textContent = "Últimas conexiones registradas";
+      title.textContent = t("No suspicious attempts");
+      note.textContent = t("Latest recorded connections");
     } else {
       icon.style.color = "var(--warning)";
-      title.textContent = `${events.length} intento${events.length === 1 ? "" : "s"} registrado${events.length === 1 ? "" : "s"}`;
-      note.textContent = "revisá el detalle a la derecha";
+      title.textContent = t(events.length === 1 ? "{n} attempt recorded" : "{n} attempts recorded", { n: events.length });
+      note.textContent = t("see the details on the right");
     }
-    const rows = events.map((e) => ({ label: `${fmtEventTime(e.time)} · ${e.ip}${e.user ? " · " + e.user : ""}`, value: SSH_ACTION_LABEL[e.action] || e.action }));
-    setConnRows(document.getElementById("ssh-list"), rows, "sin intentos registrados todavía");
+    const rows = events.map((e) => ({ label: `${fmtEventTime(e.time)} · ${e.ip}${e.user ? " · " + e.user : ""}`, value: SSH_ACTION_LABEL[e.action] ? t(SSH_ACTION_LABEL[e.action]) : e.action }));
+    setConnRows(document.getElementById("ssh-list"), rows, t("no attempts recorded yet"));
   } catch {
     icon.style.color = "var(--muted)";
-    title.textContent = "No disponible";
-    note.textContent = "no se pudo consultar el estado de SSH";
-    setConnRows(document.getElementById("ssh-list"), [], "no disponible");
+    title.textContent = t("Unavailable");
+    note.textContent = t("could not query SSH status");
+    setConnRows(document.getElementById("ssh-list"), [], t("unavailable"));
   }
 }
 
@@ -44,12 +44,12 @@ async function tickConnections() {
   try {
     const json = await fetchJSON("/api/security/connections");
     if (!json.enabled) {
-      setConnRows(document.getElementById("conn-list"), [], "deshabilitado (activá conn_watch_enabled y conn_watch_ports en config.json)");
+      setConnRows(document.getElementById("conn-list"), [], t("disabled (enable conn_watch_enabled and conn_watch_ports in config.json)"));
       return;
     }
-    const rows = (json.events || []).map((e) => ({ label: `${fmtEventTime(e.time)} · puerto ${e.local_port}`, value: e.ip }));
-    setConnRows(document.getElementById("conn-list"), rows, "sin conexiones registradas todavía");
+    const rows = (json.events || []).map((e) => ({ label: `${fmtEventTime(e.time)} · ${t("port {port}", { port: e.local_port })}`, value: e.ip }));
+    setConnRows(document.getElementById("conn-list"), rows, t("no connections recorded yet"));
   } catch {
-    setConnRows(document.getElementById("conn-list"), [], "no disponible");
+    setConnRows(document.getElementById("conn-list"), [], t("unavailable"));
   }
 }

@@ -3,9 +3,12 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"html/template"
 	"net/http"
+	"os"
 	"path/filepath"
 
 	"go-data/internal/domain"
@@ -21,13 +24,13 @@ type Section struct {
 var Sections = []Section{
 	{Name: "General", Icon: "activity"},
 	{Name: "CPU", Icon: "cpu", Key: "cpu"},
-	{Name: "Memoria", Icon: "memory", Key: "ram"},
-	{Name: "Disco", Icon: "disk", Key: "disk"},
-	{Name: "Red", Icon: "wifi", Key: "net"},
-	{Name: "Conexiones", Icon: "link"},
-	{Name: "Contenedores", Icon: "box"},
-	{Name: "Seguridad", Icon: "shield"},
-	{Name: "Usuarios", Icon: "users", AdminOnly: true},
+	{Name: "Memory", Icon: "memory", Key: "ram"},
+	{Name: "Disk", Icon: "disk", Key: "disk"},
+	{Name: "Network", Icon: "wifi", Key: "net"},
+	{Name: "Connections", Icon: "link"},
+	{Name: "Containers", Icon: "box"},
+	{Name: "Security", Icon: "shield"},
+	{Name: "Users", Icon: "users", AdminOnly: true},
 }
 
 type Page struct {
@@ -55,7 +58,8 @@ func Register(mux *http.ServeMux, dir string, host domain.HostInfo) error {
 
 // Render executes each page template, keyed by the route it is served on.
 func Render(dir string, host domain.HostInfo) (map[string][]byte, error) {
-	t := template.New("").Funcs(template.FuncMap{"dict": dict})
+	static := filepath.Join(filepath.Dir(dir), "static")
+	t := template.New("").Funcs(template.FuncMap{"dict": dict, "asset": func(path string) (string, error) { return asset(static, path) }})
 	for _, glob := range []string{"*.html", "components/*.html", "components/dialogs/*.html", "views/*.html"} {
 		var err error
 		if t, err = t.ParseGlob(filepath.Join(dir, glob)); err != nil {
@@ -66,8 +70,8 @@ func Render(dir string, host domain.HostInfo) (map[string][]byte, error) {
 		tmpl string
 		data Page
 	}{
-		"/{$}":        {"base.html", Page{Title: "GO-DATA | Estado del servidor", CSS: "app", Hostname: host.Hostname, Sections: Sections}},
-		"/login.html": {"login.html", Page{Title: "GO-DATA | Iniciar sesión", CSS: "login"}},
+		"/{$}":        {"base.html", Page{Title: "GO-DATA | Server status", CSS: "app", Hostname: host.Hostname, Sections: Sections}},
+		"/login.html": {"login.html", Page{Title: "GO-DATA | Sign in", CSS: "login"}},
 	}
 	out := make(map[string][]byte, len(pages))
 	for route, p := range pages {
@@ -78,6 +82,18 @@ func Render(dir string, host domain.HostInfo) (map[string][]byte, error) {
 		out[route] = buf.Bytes()
 	}
 	return out, nil
+}
+
+// asset returns path with a ?v= hash of the file's content, so every deploy
+// gets new URLs: proxies (Cloudflare caches .js/.css 4h by default, whatever
+// Cache-Control says) and browsers can't mix new HTML with stale scripts.
+func asset(static, path string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(static, path))
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return path + "?v=" + hex.EncodeToString(sum[:5]), nil
 }
 
 // dict builds a map from key/value pairs so a template can pass several

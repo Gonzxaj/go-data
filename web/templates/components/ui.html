@@ -4,4 +4,4 @@
 {{ define "icon" }}<svg class="icon"><use href="#i-{{ . }}"/></svg>{{ end }}
 
 {{/* "panel-title": ícono + h2 de cada panel. Uso: {{ template "panel-title" (dict "Icon" "cpu" "Title" "CPU") }} */}}
-{{ define "panel-title" }}<div class="title"><span class="title-icon">{{ template "icon" .Icon }}</span><h2>{{ .Title }}</h2></div>{{ end }}
+{{ define "panel-title" }}<div class="title"><span class="title-icon">{{ template "icon" .Icon }}</span><h2 data-i18n>{{ .Title }}</h2></div>{{ end }}

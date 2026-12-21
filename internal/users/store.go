@@ -37,12 +37,12 @@ type User struct {
 }
 
 var (
-	ErrNotFound      = errors.New("usuario no encontrado")
-	ErrUsernameTaken = errors.New("el nombre de usuario ya existe")
-	ErrLastAdmin     = errors.New("debe quedar al menos un admin activo")
-	ErrBadUsername   = errors.New("usuario inválido: 3 a 32 caracteres (letras, números, . _ -)")
-	ErrBadPassword   = errors.New("la contraseña debe tener entre 8 y 72 caracteres")
-	ErrBadRole       = errors.New("rol inválido: admin o viewer")
+	ErrNotFound      = errors.New("user not found")
+	ErrUsernameTaken = errors.New("username already exists")
+	ErrLastAdmin     = errors.New("at least one active admin must remain")
+	ErrBadUsername   = errors.New("invalid username: 3 to 32 characters (letters, numbers, . _ -)")
+	ErrBadPassword   = errors.New("password must be 8 to 72 characters")
+	ErrBadRole       = errors.New("invalid role: admin or viewer")
 )
 
 var usernameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{3,32}$`)

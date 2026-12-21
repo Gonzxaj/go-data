@@ -50,6 +50,7 @@ external database required to get started, no JavaScript build step.
 | 🔁 **Uptime history** | Reboot sessions reconstructed from `/proc/uptime` |
 | 🚨 **Alarms** | Threshold-based warnings for CPU, RAM, disk, iowait/steal, temperature |
 | 🔒 **Login** | Session login with `admin`/`viewer` accounts, or HTTP Basic Auth; protects dashboard and API |
+| 🌍 **Languages** | English (default) and Spanish, switchable from the header or the login page; the choice is kept per browser. API messages are always English |
 
 ## Quick start
 
@@ -323,7 +324,8 @@ this same API.
 | `GET /api/stats` | Latest snapshot: CPU, RAM, swap, load, disks, disk I/O, network, temperature, sockets, top processes |
 | `GET /api/history?metric=<key>&points=60&of=<selector>` | Bucket-averaged sparkline data over the in-memory window |
 | `GET /api/host` | Static host info (hostname, OS, kernel, CPU model, RAM, disks, USB devices) — read once at startup |
-| `GET /api/containers` | Docker containers with live CPU/mem/net/block I/O and port mappings |
+| `GET /api/containers` | Docker containers with live CPU/mem/net/block I/O and port mappings, plus whether the Docker API is reachable |
+| `POST /api/containers/retry` | Retry the Docker API connection now instead of waiting for the next poll |
 | `GET /api/alarms` | Active system-level alarms (CPU, RAM, disk, iowait/steal, temperature) |
 | `GET /api/uptime/sessions` | Reboot history, most recent first |
 | `GET /api/security/ssh` | SSH login attempts (needs `SSH_WATCH_ENABLED`) |
@@ -419,18 +421,21 @@ zone.
   "size_rw_bytes": 0, "volume_usage_bytes": 284, "restart_count": 0, "health": "",
   "cpu_pct": 1.19, "mem_used_bytes": 11534336, "mem_limit_bytes": 16511410176, "mem_pct": 0.07,
   "block_read_bps": 0, "block_write_bps": 0, "net_rx_bps": 19548.7, "net_tx_bps": 33717.7
-}] }
+}], "enabled": true, "available": true }
 ```
 
-Empty array (not an error) if `DOCKER_ENABLED` is off or the socket isn't
-reachable.
+`containers` is an empty array (not an error) if `DOCKER_ENABLED` is off
+(`"enabled": false`) or the Docker API isn't reachable (`"available": false`,
+with the reason in `"error"`). An unreachable API is retried every
+`docker_interval_sec`; `POST /api/containers/retry` retries right away and
+returns the same shape.
 </details>
 
 <details>
 <summary><b>Example: <code>GET /api/alarms</code>, <code>/api/uptime/sessions</code>, <code>/api/security/*</code></b></summary>
 
 ```json
-{ "alarms": [{ "id": "cpu.usage", "metric": "cpu.usage_pct", "severity": "warn", "message": "CPU alto", "value": 84.2, "since": "2026-07-31T21:00:00Z" }], "count": 1 }
+{ "alarms": [{ "id": "cpu.usage", "metric": "cpu.usage_pct", "severity": "warn", "message": "CPU high", "value": 84.2, "since": "2026-07-31T21:00:00Z" }], "count": 1 }
 ```
 
 ```json

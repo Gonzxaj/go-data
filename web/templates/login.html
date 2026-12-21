@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
   {{ template "head" . }}
 </head>
 <body>
 {{ template "login-form" }}
-<script src="/js/password-toggle.js"></script>
-<script src="/js/login.js"></script>
+<script src="{{ asset "/js/i18n.js" }}"></script>
+<script src="{{ asset "/js/password-toggle.js" }}"></script>
+<script src="{{ asset "/js/login.js" }}"></script>
 </body>
 </html>

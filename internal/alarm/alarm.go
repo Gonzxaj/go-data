@@ -80,37 +80,37 @@ func (e *Evaluator) Evaluate(m domain.Metrics) []Alarm {
 	}
 
 	if m.CPU.UsagePct >= e.th.CPUCrit {
-		raise("cpu.usage", "cpu.usage_pct", "crit", "CPU muy alto", m.CPU.UsagePct)
+		raise("cpu.usage", "cpu.usage_pct", "crit", "CPU very high", m.CPU.UsagePct)
 	} else if m.CPU.UsagePct >= e.th.CPUWarn {
-		raise("cpu.usage", "cpu.usage_pct", "warn", "CPU alto", m.CPU.UsagePct)
+		raise("cpu.usage", "cpu.usage_pct", "warn", "CPU high", m.CPU.UsagePct)
 	}
 
 	if m.RAM.UsedPct >= e.th.RAMCrit {
-		raise("ram.used", "ram.used_pct", "crit", "RAM muy alta", m.RAM.UsedPct)
+		raise("ram.used", "ram.used_pct", "crit", "RAM very high", m.RAM.UsedPct)
 	}
 
 	if m.CPU.IOWaitPct >= e.th.IOWaitCrit {
-		raise("cpu.iowait", "cpu.iowait_pct", "crit", "iowait alto (posible cuello de botella de disco)", m.CPU.IOWaitPct)
+		raise("cpu.iowait", "cpu.iowait_pct", "crit", "High iowait (possible disk bottleneck)", m.CPU.IOWaitPct)
 	}
 
 	if m.CPU.StealPct >= e.th.StealCrit {
-		raise("cpu.steal", "cpu.steal_pct", "crit", "CPU robada por el hypervisor", m.CPU.StealPct)
+		raise("cpu.steal", "cpu.steal_pct", "crit", "CPU stolen by the hypervisor", m.CPU.StealPct)
 	} else if m.CPU.StealPct >= e.th.StealWarn {
-		raise("cpu.steal", "cpu.steal_pct", "warn", "CPU robada por el hypervisor", m.CPU.StealPct)
+		raise("cpu.steal", "cpu.steal_pct", "warn", "CPU stolen by the hypervisor", m.CPU.StealPct)
 	}
 
 	for _, d := range m.Disks {
 		id := "disk." + d.Mount + ".used"
 		if d.UsedPct >= e.th.DiskCrit {
-			raise(id, "disk.used_pct", "crit", "Disco "+d.Mount+" casi lleno", d.UsedPct)
+			raise(id, "disk.used_pct", "crit", "Disk "+d.Mount+" almost full", d.UsedPct)
 		} else if d.UsedPct >= e.th.DiskWarn {
-			raise(id, "disk.used_pct", "warn", "Disco "+d.Mount+" alto", d.UsedPct)
+			raise(id, "disk.used_pct", "warn", "Disk "+d.Mount+" high", d.UsedPct)
 		}
 	}
 
 	for _, io := range m.DiskIO {
 		if io.LatencyMs >= e.th.DiskLatencyCrit {
-			raise("diskio."+io.Device+".latency", "disk_io.latency_ms", "crit", "Latencia de disco alta en "+io.Device, io.LatencyMs)
+			raise("diskio."+io.Device+".latency", "disk_io.latency_ms", "crit", "High disk latency on "+io.Device, io.LatencyMs)
 		}
 	}
 
@@ -119,9 +119,9 @@ func (e *Evaluator) Evaluate(m domain.Metrics) []Alarm {
 			continue
 		}
 		if t.Celsius >= e.th.TempCrit {
-			raise("temp."+t.Zone, "temp.celsius", "crit", "Temperatura de CPU muy alta", t.Celsius)
+			raise("temp."+t.Zone, "temp.celsius", "crit", "CPU temperature very high", t.Celsius)
 		} else if t.Celsius >= e.th.TempWarn {
-			raise("temp."+t.Zone, "temp.celsius", "warn", "Temperatura de CPU elevada", t.Celsius)
+			raise("temp."+t.Zone, "temp.celsius", "warn", "CPU temperature elevated", t.Celsius)
 		}
 	}
 

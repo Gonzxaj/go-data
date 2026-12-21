@@ -268,8 +268,11 @@ Static host info, read once at startup (hardware never changes at runtime).
 
 ### `GET /api/containers`
 
-Docker containers with live resource usage. Empty array (not an error) if
-`DOCKER_ENABLED` is off or the socket isn't reachable.
+Docker containers with live resource usage. `containers` is an empty array (not an error) if `DOCKER_ENABLED` is off
+(`"enabled": false`) or the Docker API isn't reachable (`"available": false`,
+with the reason in `"error"`). An unreachable API is retried every
+`docker_interval_sec`; `POST /api/containers/retry` retries right away and
+returns the same shape.
 
 ```json
 { "containers": [{
@@ -279,7 +282,7 @@ Docker containers with live resource usage. Empty array (not an error) if
   "size_rw_bytes": 0, "volume_usage_bytes": 284, "restart_count": 0, "health": "",
   "cpu_pct": 1.19, "mem_used_bytes": 11534336, "mem_limit_bytes": 16511410176, "mem_pct": 0.07,
   "block_read_bps": 0, "block_write_bps": 0, "net_rx_bps": 19548.7, "net_tx_bps": 33717.7
-}] }
+}], "enabled": true, "available": true }
 ```
 
 ### `GET /api/alarms`
@@ -288,7 +291,7 @@ System-level alarms only (CPU, RAM, disk, iowait/steal, temperature) —
 container state isn't included here, it's shown directly in the Docker tab.
 
 ```json
-{ "alarms": [{ "id": "cpu.usage", "metric": "cpu.usage_pct", "severity": "warn", "message": "CPU alto", "value": 84.2, "since": "2026-07-31T21:00:00Z" }], "count": 1 }
+{ "alarms": [{ "id": "cpu.usage", "metric": "cpu.usage_pct", "severity": "warn", "message": "CPU high", "value": 84.2, "since": "2026-07-31T21:00:00Z" }], "count": 1 }
 ```
 
 ### `GET /api/uptime/sessions`

@@ -2,6 +2,9 @@
 
 const dockerGrid = document.getElementById("grid-docker");
 const dockerCount = document.getElementById("docker-count");
+const dockerDown = document.getElementById("docker-down");
+const dockerDownMsg = document.getElementById("docker-down-msg");
+const dockerRetry = document.getElementById("docker-retry");
 let containerNodes = {};
 let lastContainerKey = "";
 
@@ -56,7 +59,7 @@ function buildContainerCard(name) {
     return { box, valueEl: p2 };
   }
   const cpuBox = minibox("CPU");
-  const memBox = minibox("Memoria");
+  const memBox = minibox(t("Memory"));
   miniboxes.append(cpuBox.box, memBox.box);
 
   function metaRow(labelText) {
@@ -69,9 +72,9 @@ function buildContainerCard(name) {
     row.append(a, b);
     return { row, valueEl: b };
   }
-  const ioRow = metaRow("E/S");
-  const netRow = metaRow("Red");
-  const sizeRow = metaRow("Disco");
+  const ioRow = metaRow(t("I/O"));
+  const netRow = metaRow(t("Network"));
+  const sizeRow = metaRow(t("Disk"));
 
   const ports = document.createElement("div");
   ports.className = "tags";
@@ -87,7 +90,7 @@ function rebuildContainerDom(containers) {
   if (!containers.length) {
     const note = document.createElement("p");
     note.className = "note";
-    note.textContent = "No se detectaron contenedores en este host.";
+    note.textContent = t("No containers detected on this host.");
     dockerGrid.appendChild(note);
     return;
   }
@@ -115,7 +118,7 @@ function paintContainerCard(node, c) {
   if (c.restart_count) {
     node.restart.style.display = "";
     node.restart.textContent = `↻ ${c.restart_count}`;
-    node.restart.title = `Se reinició ${c.restart_count} veces desde que se creó`;
+    node.restart.title = t("Restarted {n} times since it was created", { n: c.restart_count });
     if (c.restart_count >= 5) { node.restart.style.color = "var(--crit)"; node.restart.style.background = "rgba(226,102,92,.12)"; node.restart.style.borderColor = "rgba(226,102,92,.3)"; }
     else { node.restart.style.color = "var(--warning)"; node.restart.style.background = "rgba(226,185,81,.12)"; node.restart.style.borderColor = "rgba(226,185,81,.3)"; }
   } else {
@@ -127,7 +130,7 @@ function paintContainerCard(node, c) {
   if (c.health && c.health !== "none") {
     node.health.style.display = "";
     node.health.textContent = c.health;
-    node.health.title = "Resultado del healthcheck definido en el contenedor";
+    node.health.title = t("Result of the healthcheck defined in the container");
     if (c.health === "healthy") { node.health.style.color = "var(--primary)"; node.health.style.background = "rgba(92,189,185,.12)"; }
     else if (c.health === "unhealthy") { node.health.style.color = "var(--crit)"; node.health.style.background = "rgba(226,102,92,.12)"; node.health.style.borderColor = "rgba(226,102,92,.3)"; }
     else { node.health.style.color = "var(--warning)"; node.health.style.background = "rgba(226,185,81,.12)"; node.health.style.borderColor = "rgba(226,185,81,.3)"; }
@@ -135,7 +138,7 @@ function paintContainerCard(node, c) {
     node.health.style.display = "none";
   }
 
-  const dash = isRunning ? "N/D" : "detenido";
+  const dash = isRunning ? t("N/A") : t("stopped");
 
   if (isRunning && Number.isFinite(c.cpu_pct)) node.cpu.textContent = `${num(c.cpu_pct, 1)} %`;
   else node.cpu.textContent = dash;
@@ -144,8 +147,8 @@ function paintContainerCard(node, c) {
   else node.mem.textContent = dash;
 
   node.size.textContent = (c.size_rw_bytes || c.volume_usage_bytes)
-    ? [c.size_rw_bytes && `capa ${fmtBytes(c.size_rw_bytes)}`, c.volume_usage_bytes && `vol ${fmtBytes(c.volume_usage_bytes)}`].filter(Boolean).join(" · ")
-    : "N/D";
+    ? [c.size_rw_bytes && t("layer {size}", { size: fmtBytes(c.size_rw_bytes) }), c.volume_usage_bytes && `vol ${fmtBytes(c.volume_usage_bytes)}`].filter(Boolean).join(" · ")
+    : t("N/A");
 
   node.io.textContent = isRunning
     ? `↓${fmtRate((c.block_read_bps || 0) / 1024, ["K", "M"])} ↑${fmtRate((c.block_write_bps || 0) / 1024, ["K", "M"])}`
@@ -161,7 +164,7 @@ function paintContainerCard(node, c) {
     const span = document.createElement("span");
     span.className = "tag";
     span.style.color = "var(--muted)";
-    span.textContent = "sin puertos";
+    span.textContent = t("no ports");
     node.ports.appendChild(span);
   } else {
     for (const chip of chips) node.ports.appendChild(portChip(chip));
@@ -171,13 +174,13 @@ function paintContainerCard(node, c) {
 function renderSockets(stats) {
   const s = stats.sockets || {};
   const rows = [
-    { label: "TCP en uso", value: s.tcp_in_use },
+    { label: t("TCP in use"), value: s.tcp_in_use },
     { label: "TCP orphan", value: s.tcp_orphan },
     { label: "TCP time-wait", value: s.tcp_time_wait },
-    { label: "UDP en uso", value: s.udp_in_use },
+    { label: t("UDP in use"), value: s.udp_in_use },
     { label: "Total sockets", value: s.total_used },
   ].filter((r) => Number.isFinite(r.value));
-  setRows(document.getElementById("sockets-list"), rows.map((r) => ({ label: r.label, value: String(r.value) })), "sin datos de sockets");
+  setRows(document.getElementById("sockets-list"), rows.map((r) => ({ label: r.label, value: String(r.value) })), t("no socket data"));
 }
 
 function renderPublishedPorts(containers) {
@@ -188,26 +191,60 @@ function renderPublishedPorts(containers) {
     }
   }
   rows.sort((a, b) => a.sortKey - b.sortKey);
-  setRows(document.getElementById("published-ports-list"), rows.map((r) => ({ label: r.label, value: `→ ${r.name}` })), "ningún contenedor publica puertos");
+  setRows(document.getElementById("published-ports-list"), rows.map((r) => ({ label: r.label, value: `→ ${r.name}` })), t("no container publishes ports"));
 }
 
-async function tickContainers() {
-  let containers = [];
+// Shows why the Docker API is unreachable (e.g. docker-proxy still booting)
+// and offers a manual retry; the server also retries on its own every tick.
+function renderDockerStatus(json) {
+  const down = !json.enabled || !json.available;
+  dockerDown.hidden = !down;
+  dockerRetry.hidden = !json.enabled;
+  if (down) {
+    dockerDownMsg.textContent = json.enabled
+      ? t("Could not reach the Docker API: {error}. Retrying automatically.", { error: json.error || t("unknown error") })
+      : t("The Docker tab is disabled (DOCKER_ENABLED=false).");
+    dockerCount.textContent = t("unavailable");
+  }
+  return down;
+}
+
+dockerRetry.addEventListener("click", async () => {
+  dockerRetry.disabled = true;
+  dockerRetry.textContent = t("Retrying…");
   try {
-    const json = await fetchJSON("/api/containers");
-    containers = (json.containers || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    const res = await fetch("/api/containers/retry", { method: "POST" });
+    if (res.ok) renderContainers(await res.json());
   } catch {
-    dockerCount.textContent = "no disponible";
-    setRows(document.getElementById("published-ports-list"), [], "no disponible");
+    // network error: the next tick repaints the current state
+  } finally {
+    dockerRetry.disabled = false;
+    dockerRetry.textContent = t("Retry connection");
+  }
+});
+
+async function tickContainers() {
+  let json;
+  try {
+    json = await fetchJSON("/api/containers");
+  } catch {
+    dockerCount.textContent = t("unavailable");
+    setRows(document.getElementById("published-ports-list"), [], t("unavailable"));
     return;
   }
+  renderContainers(json);
+}
+
+function renderContainers(json) {
+  const containers = (json.containers || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+  const down = renderDockerStatus(json);
 
   const key = containers.map((c) => c.name).join("|");
   if (key !== lastContainerKey) {
     rebuildContainerDom(containers);
     lastContainerKey = key;
   }
-  dockerCount.textContent = containers.length ? `${containers.length} contenedor${containers.length === 1 ? "" : "es"}` : "0 contenedores";
+  if (!down) dockerCount.textContent = t(containers.length === 1 ? "{n} container" : "{n} containers", { n: containers.length });
   renderPublishedPorts(containers);
 
   for (const c of containers) {

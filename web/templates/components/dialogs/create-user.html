@@ -1,14 +1,14 @@
 {{ define "dialog-create-user" }}
 <dialog id="create-dialog">
   <form id="create-form" method="dialog" autocomplete="off">
-    <h3>Nuevo usuario</h3>
-    <p class="note">Podrá entrar al panel con estas credenciales.</p>
-    <label for="create-username">Usuario</label><input class="field" id="create-username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9._\-]+" title="3 a 32 caracteres: letras, números, . _ -">
-    <label for="create-password">Contraseña</label><input class="field" id="create-password" type="password" autocomplete="new-password" required minlength="8" maxlength="72">
-    <label for="create-confirm">Repetir contraseña</label><input class="field" id="create-confirm" type="password" autocomplete="new-password" required minlength="8" maxlength="72">
-    <label for="create-role">Rol</label><select class="field" id="create-role"><option value="viewer">viewer — solo ve métricas</option><option value="admin">admin — gestiona usuarios</option></select>
+    <h3 data-i18n>New user</h3>
+    <p class="note" data-i18n>They will be able to sign in to the dashboard with these credentials.</p>
+    <label for="create-username" data-i18n>Username</label><input class="field" id="create-username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9._\-]+" title="3 to 32 characters: letters, numbers, . _ -" data-i18n-attr="title">
+    <label for="create-password" data-i18n>Password</label><input class="field" id="create-password" type="password" autocomplete="new-password" required minlength="8" maxlength="72">
+    <label for="create-confirm" data-i18n>Repeat password</label><input class="field" id="create-confirm" type="password" autocomplete="new-password" required minlength="8" maxlength="72">
+    <label for="create-role" data-i18n>Role</label><select class="field" id="create-role"><option value="viewer" data-i18n>viewer — only sees metrics</option><option value="admin" data-i18n>admin — manages users</option></select>
     <p class="form-msg err" id="create-msg" role="alert"></p>
-    <div class="dialog-actions"><button class="btn" type="button" data-close>Cancelar</button><button class="btn primary" type="submit">Crear usuario</button></div>
+    <div class="dialog-actions"><button class="btn" type="button" data-close data-i18n>Cancel</button><button class="btn primary" type="submit" data-i18n>Create user</button></div>
   </form>
 </dialog>
 {{ end }}

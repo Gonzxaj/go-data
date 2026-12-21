@@ -46,21 +46,37 @@ function fmtUptime(seconds) {
   parts.push(`${m}m`);
   return parts.join(" ");
 }
+const zoneFormat = new Intl.DateTimeFormat(LANG, { timeZoneName: "short" });
+const relativeFormat = new Intl.RelativeTimeFormat(LANG, { numeric: "auto", style: "long" });
+
+function pad2(n) { return String(n).padStart(2, "0"); }
+function fmtDate(d) {
+  return `${String(d.getFullYear()).padStart(4, "0")}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+function fmtTime(d) {
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+function fmtZonedTime(d) {
+  const zone = zoneFormat.formatToParts(d).find((part) => part.type === "timeZoneName");
+  return `${fmtTime(d)} ${zone.value}`;
+}
+function fmtUTC(d) {
+  return d.toISOString().slice(0, 19).replace("T", " ") + " UTC";
+}
 function fmtBootDate(bootTimeMs) {
   const boot = new Date(bootTimeMs);
-  const date = boot.toLocaleDateString(undefined, { day: "2-digit", month: "2-digit", year: "numeric" });
-  const time = boot.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  return `activo desde ${date} ${time}`;
+  return t("up since {date} {time}", { date: fmtDate(boot), time: fmtTime(boot).slice(0, 5) });
 }
 function fmtAgo(iso) {
   const sec = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (sec < 60) return "hace instantes";
-  if (sec < 3600) return `hace ${Math.floor(sec / 60)} min`;
-  if (sec < 86400) return `hace ${Math.floor(sec / 3600)} h`;
-  return `hace ${Math.floor(sec / 86400)} d`;
+  if (sec < 60) return relativeFormat.format(0, "second");
+  if (sec < 3600) return relativeFormat.format(-Math.floor(sec / 60), "minute");
+  if (sec < 86400) return relativeFormat.format(-Math.floor(sec / 3600), "hour");
+  return relativeFormat.format(-Math.floor(sec / 86400), "day");
 }
 function fmtEventTime(iso) {
-  return new Date(iso).toLocaleString(undefined, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const d = new Date(iso);
+  return `${fmtDate(d)} ${fmtTime(d)}`;
 }
 
 async function fetchJSON(path) {

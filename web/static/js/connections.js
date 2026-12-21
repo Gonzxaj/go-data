@@ -1,7 +1,7 @@
 // ---------- Conexiones (network monitor) ----------
 
 function netCapabilityLabel(capability) {
-  return capability === "conntrack" ? "" : "visibilidad limitada: solo TCP";
+  return capability === "conntrack" ? "" : t("limited visibility: TCP only");
 }
 
 async function tickNetwork() {
@@ -36,7 +36,7 @@ async function tickNetwork() {
     const json = await fetchJSON(`/api/network/history?${qs}`);
     const values = (json.points || []).map((p) => p.value);
     const times = (json.points || []).map((p) => p.time);
-    netmonChart.render(values, times, "var(--primary)", (v) => `${num(v, 0)} activas`);
+    netmonChart.render(values, times, "var(--primary)", (v) => t("{n} active", { n: num(v, 0) }));
   } catch { /* leave the chart as-is */ }
 
   try {
@@ -49,16 +49,17 @@ async function tickNetwork() {
       const td = document.createElement("td");
       td.colSpan = 7;
       td.className = "note";
-      td.textContent = conns.enabled ? "sin conexiones activas" : "no disponible";
+      td.textContent = conns.enabled ? t("no active connections") : t("unavailable");
       tr.appendChild(td);
       tbody.appendChild(tr);
     } else {
       for (const c of rows) {
         const tr = document.createElement("tr");
-        const cells = [c.remote_ip, String(c.remote_port), c.proto.toUpperCase(), String(c.local_port), c.direction === "inbound" ? "entrante" : "saliente", c.state, fmtEventTime(c.since)];
-        for (const text of cells) {
+        const cells = [c.remote_ip, String(c.remote_port), c.proto.toUpperCase(), String(c.local_port), t(c.direction), c.state, fmtEventTime(c.since)];
+        for (const [index, text] of cells.entries()) {
           const td = document.createElement("td");
           td.textContent = text;
+          if (index === cells.length - 1) td.title = fmtUTC(new Date(c.since));
           tr.appendChild(td);
         }
         tbody.appendChild(tr);
@@ -71,7 +72,7 @@ async function tickNetwork() {
     const td = document.createElement("td");
     td.colSpan = 7;
     td.className = "note";
-    td.textContent = "no disponible";
+    td.textContent = t("unavailable");
     tr.appendChild(td);
     tbody.appendChild(tr);
   }
@@ -79,40 +80,40 @@ async function tickNetwork() {
   try {
     const top = await fetchJSON("/api/network/top?by=ip&n=10");
     setRows(document.getElementById("netmon-top-ips"),
-      (top.enabled ? top.items : []).map((i) => ({ label: i.key, value: `${i.count} conexión${i.count === 1 ? "" : "es"}` })),
-      "sin datos");
+      (top.enabled ? top.items : []).map((i) => ({ label: i.key, value: t(i.count === 1 ? "{n} connection" : "{n} connections", { n: i.count }) })),
+      t("no data"));
   } catch {
-    setRows(document.getElementById("netmon-top-ips"), [], "no disponible");
+    setRows(document.getElementById("netmon-top-ips"), [], t("unavailable"));
   }
 
   try {
     const top = await fetchJSON("/api/network/top?by=port&n=10");
     setRows(document.getElementById("netmon-top-ports"),
-      (top.enabled ? top.items : []).map((i) => ({ label: i.key, value: `${i.count} conexión${i.count === 1 ? "" : "es"}` })),
-      "sin datos");
+      (top.enabled ? top.items : []).map((i) => ({ label: i.key, value: t(i.count === 1 ? "{n} connection" : "{n} connections", { n: i.count }) })),
+      t("no data"));
   } catch {
-    setRows(document.getElementById("netmon-top-ports"), [], "no disponible");
+    setRows(document.getElementById("netmon-top-ports"), [], t("unavailable"));
   }
 
   try {
     const json = await fetchJSON("/api/network/events?n=50");
     const rows = (json.enabled ? json.events : []).map((e) => ({
       label: `${fmtEventTime(e.time)} · ${e.remote_ip} · ${e.proto.toUpperCase()} · :${e.local_port}`,
-      value: e.direction === "inbound" ? "entrante" : "saliente",
+      value: t(e.direction),
     }));
-    setConnRows(document.getElementById("netmon-events-list"), rows, "sin conexiones registradas todavía");
+    setConnRows(document.getElementById("netmon-events-list"), rows, t("no connections recorded yet"));
   } catch {
-    setConnRows(document.getElementById("netmon-events-list"), [], "no disponible");
+    setConnRows(document.getElementById("netmon-events-list"), [], t("unavailable"));
   }
 
   try {
     const json = await fetchJSON("/api/network/ip-history?n=100");
     const rows = (json.enabled ? json.entries : []).map((e) => ({
       label: e.ip,
-      value: `${e.connections} conexión${e.connections === 1 ? "" : "es"} · desde ${fmtEventTime(e.first_seen)} · última ${fmtEventTime(e.last_seen)}`,
+      value: t("{conns} · since {first} · last {last}", { conns: t(e.connections === 1 ? "{n} connection" : "{n} connections", { n: e.connections }), first: fmtEventTime(e.first_seen), last: fmtEventTime(e.last_seen) }),
     }));
-    setRows(document.getElementById("netmon-ip-history"), rows, "sin historial todavía");
+    setRows(document.getElementById("netmon-ip-history"), rows, t("no history yet"));
   } catch {
-    setRows(document.getElementById("netmon-ip-history"), [], "no disponible");
+    setRows(document.getElementById("netmon-ip-history"), [], t("unavailable"));
   }
 }

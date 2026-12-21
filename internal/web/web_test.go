@@ -21,8 +21,9 @@ func TestPagesHaveEveryIDTheirScriptsUse(t *testing.T) {
 		t.Error("hostname not rendered")
 	}
 
-	asset := regexp.MustCompile(`(?:src|href)="/((?:js|css)/[\w.-]+)"`)
+	asset := regexp.MustCompile(`(?:src|href)="/((?:js|css)/[\w.-]+)\?v=[0-9a-f]{10}"`)
 	byID := regexp.MustCompile(`getElementById\("([\w-]+)"\)`)
+	optional := map[string]bool{"lang-select": true} // i18n.js skips it when absent (login has none)
 	for route, page := range pages {
 		html := string(page)
 		assets := asset.FindAllStringSubmatch(html, -1)
@@ -36,7 +37,7 @@ func TestPagesHaveEveryIDTheirScriptsUse(t *testing.T) {
 				continue
 			}
 			for _, m := range byID.FindAllStringSubmatch(string(src), -1) {
-				if !strings.Contains(html, `id="`+m[1]+`"`) {
+				if !optional[m[1]] && !strings.Contains(html, `id="`+m[1]+`"`) {
 					t.Errorf("%s: %s uses id %q, missing from page", route, a[1], m[1])
 				}
 			}

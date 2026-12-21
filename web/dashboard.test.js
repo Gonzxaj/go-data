@@ -10,10 +10,21 @@ function load(context, name) {
 const noop = () => {};
 const element = () => ({ style: {}, append: noop, appendChild: noop });
 
+test("event times use local fields and titles preserve UTC", () => {
+  const context = vm.createContext({ LANG: "en" });
+  load(context, "helpers");
+  const d = new Date("2026-07-31T21:04:05Z");
+  const pad = (n) => String(n).padStart(2, "0");
+  const date = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(pad).join("-");
+  const time = [d.getHours(), d.getMinutes(), d.getSeconds()].map(pad).join(":");
+  assert.equal(context.fmtEventTime(d.toISOString()), `${date} ${time}`);
+  assert.equal(context.fmtUTC(d), "2026-07-31 21:04:05 UTC");
+});
+
 test("history requests per refresh with the dashboard series", async (t) => {
   let requests = 0;
   const context = vm.createContext({
-    URLSearchParams,
+    URLSearchParams, LANG: "en", t: (text) => text,
     document: { createElement: element, getElementById: element },
     createSpark: element,
     fetch: async () => {
@@ -47,7 +58,7 @@ test("interval skips a pending tick and resumes after failure", async () => {
   let calls = 0;
   let interval;
   const context = vm.createContext({
-    addPasswordToggles: noop, initAuth: noop,
+    addPasswordToggles: noop, initAuth: noop, initI18n: noop, LANG: "en", t: (text) => text,
     document: { querySelectorAll: () => [], getElementById: element },
     setInterval: (fn) => { interval = fn; },
     tickSysInfo: noop, tickUptimeSessions: noop,
@@ -60,4 +71,24 @@ test("interval skips a pending tick and resumes after failure", async () => {
   assert.equal(calls, 1);
   await interval();
   assert.equal(calls, 2);
+});
+
+test("i18n: English by default, Spanish from storage, server messages too", () => {
+  const i18n = (stored) => {
+    const context = vm.createContext({ localStorage: { getItem: () => stored } });
+    load(context, "i18n");
+    return context;
+  };
+  const en = i18n(null);
+  assert.equal(en.t("{n} containers", { n: 3 }), "3 containers");
+  assert.equal(en.tServer("Disk / almost full"), "Disk / almost full");
+  assert.equal(i18n("fr").t("Users"), "Users");
+
+  const es = i18n("es");
+  assert.equal(es.t("{n} containers", { n: 3 }), "3 contenedores");
+  assert.equal(es.t("not in the dictionary {x}", { x: 1 }), "not in the dictionary 1");
+  assert.equal(es.tServer("wrong username or password"), "usuario o contraseña incorrectos");
+  assert.equal(es.tServer("Disk /data almost full"), "Disco /data casi lleno");
+  assert.equal(es.tServer("High disk latency on sda"), "Latencia de disco alta en sda");
+  assert.equal(es.tServer("some new server error"), "some new server error");
 });

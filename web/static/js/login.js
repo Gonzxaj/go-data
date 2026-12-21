@@ -1,6 +1,7 @@
 // Si ya hay sesión (o el login por sesión no está activo), ir directo al panel.
 fetch("/api/auth/me").then((r) => { if (r.ok) location.replace("/"); }).catch(() => {});
 
+initI18n();
 addPasswordToggles();
 
 const form = document.getElementById("form");
@@ -22,11 +23,11 @@ form.addEventListener("submit", async (e) => {
       return;
     }
     const json = await res.json().catch(() => ({}));
-    errorEl.textContent = json.error || "no se pudo iniciar sesión";
+    errorEl.textContent = tServer(json.error) || t("could not sign in");
     form.password.value = "";
     form.password.focus();
   } catch {
-    errorEl.textContent = "no se pudo conectar con el servidor";
+    errorEl.textContent = t("could not connect to the server");
   } finally {
     submit.disabled = false;
   }

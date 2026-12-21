@@ -1,3 +1,4 @@
+initI18n();
 addPasswordToggles();
 initAuth();
 
@@ -8,14 +9,16 @@ document.querySelectorAll(".nav-btn").forEach((btn) => {
     const name = btn.dataset.view;
     document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
-    document.getElementById("section-name").textContent = name;
-    if (name === "Usuarios") loadUsers();
+    document.getElementById("section-name").textContent = t(name);
+    if (name === "Users") loadUsers();
   });
 });
 
 function updateClock() {
-  document.getElementById("clock").textContent =
-    new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date()) + " ART";
+  const clock = document.getElementById("clock");
+  const now = new Date();
+  clock.textContent = fmtZonedTime(now);
+  clock.title = `${zoneFormat.resolvedOptions().timeZone} · ${fmtUTC(now)}`;
 }
 updateClock();
 setInterval(updateClock, 1000);
@@ -51,7 +54,8 @@ async function refreshDashboard() {
   } catch {
     dotEl.style.background = "var(--crit)";
     dotEl.style.animation = "none";
-    statusEl.textContent = "sin conexión con el backend";
+    statusEl.title = "";
+    statusEl.textContent = t("no connection to the backend");
     return;
   }
   try {
@@ -102,14 +106,16 @@ async function refreshDashboard() {
     const variance = rest.reduce((a, b) => a + (b - mean) ** 2, 0) / rest.length;
     const std = Math.sqrt(variance);
     if (std > 0 && lastVal > mean + 3 * std && lastVal > mean * 1.5) {
-      allAlarms = [...alarms, { severity: "warn", message: "pico anómalo de red", metric: "net.spike", value: 0, since: new Date().toISOString() }];
+      allAlarms = [...alarms, { severity: "warn", message: "Anomalous network spike", metric: "net.spike", value: 0, since: new Date().toISOString() }];
     }
   }
   renderAlerts(allAlarms);
 
   dotEl.style.background = "";
   dotEl.style.animation = "";
-  statusEl.textContent = `${cachedHost?.hostname || "servidor"} — ${new Date().toLocaleTimeString()}`;
+  const now = new Date();
+  statusEl.textContent = `${cachedHost?.hostname || t("server")} — ${fmtZonedTime(now)}`;
+  statusEl.title = fmtUTC(now);
 }
 
 tick();

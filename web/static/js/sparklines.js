@@ -84,7 +84,9 @@ function createSpark(viewW, viewH, pad, withGrid) {
     dot.setAttribute("cx", x); dot.setAttribute("cy", y); dot.style.display = "block";
 
     tipStrong.textContent = fmt(values[idx]);
-    tipSpan.textContent = times[idx] ? new Date(times[idx] * 1000).toLocaleTimeString() : "";
+    const sample = times[idx] != null ? new Date(times[idx] * 1000) : null;
+    tipSpan.textContent = sample ? fmtZonedTime(sample) : "";
+    tipSpan.title = sample ? fmtUTC(sample) : "";
     tip.style.display = "block";
     const wrapWidth = wrap.getBoundingClientRect().width || 1;
     tip.style.left = `${Math.max(4, Math.min(wrapWidth - 4, (x / viewW) * wrapWidth))}px`;

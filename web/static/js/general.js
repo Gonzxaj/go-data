@@ -5,31 +5,31 @@ async function tickSysInfo() {
     const info = await fetchJSON("/api/host");
     cachedHost = info;
     systemCores = info.cores_total || null;
-    document.getElementById("hostname").textContent = info.hostname || "servidor";
+    document.getElementById("hostname").textContent = info.hostname || t("server");
     document.getElementById("uptime-tag").textContent = info.kernel_version || "—";
 
     setRows(document.getElementById("hw-list"), [
       { label: "Hostname", value: info.hostname || "—" },
-      { label: "Sistema", value: [info.os_name, info.os_version].filter(Boolean).join(" ") || "—" },
+      { label: t("System"), value: [info.os_name, info.os_version].filter(Boolean).join(" ") || "—" },
       { label: "Kernel", value: info.kernel_version || "—" },
-      { label: "Arquitectura", value: info.architecture || "—" },
-      { label: "Procesador", value: [info.cpu_vendor, info.cpu_model].filter(Boolean).join(" ") || "—" },
-      { label: "Núcleos", value: info.cores_total != null ? String(info.cores_total) : "—" },
-      { label: "Frecuencia CPU", value: info.cpu_mhz ? `${num(info.cpu_mhz / 1000, 2)} GHz${info.cpu_mhz_is_max ? " (máx.)" : ""}` : "—" },
-      { label: "RAM total", value: fmtKB(info.ram_total_kb) || "—" },
-      { label: "Frecuencia RAM", value: info.ram_frequency_mhz ? `${num(info.ram_frequency_mhz, 0)} MHz` : "N/D" },
-      { label: "Virtualización", value: info.virtualization && info.virtualization !== "none" ? info.virtualization : "—" },
-    ], "no disponible");
+      { label: t("Architecture"), value: info.architecture || "—" },
+      { label: t("Processor"), value: [info.cpu_vendor, info.cpu_model].filter(Boolean).join(" ") || "—" },
+      { label: t("Cores"), value: info.cores_total != null ? String(info.cores_total) : "—" },
+      { label: t("CPU frequency"), value: info.cpu_mhz ? `${num(info.cpu_mhz / 1000, 2)} GHz${info.cpu_mhz_is_max ? " " + t("(max)") : ""}` : "—" },
+      { label: t("Total RAM"), value: fmtKB(info.ram_total_kb) || "—" },
+      { label: t("RAM frequency"), value: info.ram_frequency_mhz ? `${num(info.ram_frequency_mhz, 0)} MHz` : t("N/A") },
+      { label: t("Virtualization"), value: info.virtualization && info.virtualization !== "none" ? info.virtualization : "—" },
+    ], t("unavailable"));
 
     renderDisks(info.disks || []);
 
     setRows(document.getElementById("usb-list"),
       (info.usb_devices || []).map((d) => ({ label: d.product || `${d.vendor_id}:${d.product_id}`, value: d.manufacturer || `${d.vendor_id}:${d.product_id}` })),
-      "sin dispositivos USB detectados");
+      t("no USB devices detected"));
   } catch {
-    setRows(document.getElementById("hw-list"), [], "no disponible");
+    setRows(document.getElementById("hw-list"), [], t("unavailable"));
     renderDisks([]);
-    setRows(document.getElementById("usb-list"), [], "sin dispositivos USB detectados");
+    setRows(document.getElementById("usb-list"), [], t("no USB devices detected"));
   }
 }
 
@@ -46,7 +46,7 @@ function renderDisks(disks) {
     const li = document.createElement("p");
     li.className = "note";
     li.style.margin = "16px 0 0";
-    li.textContent = "sin discos físicos detectados";
+    li.textContent = t("no physical disks detected");
     root.appendChild(li);
     return;
   }
@@ -79,7 +79,7 @@ function renderDiskCard(disk) {
     const note = document.createElement("p");
     note.className = "note";
     note.style.margin = "10px 0 0";
-    note.textContent = "sin particiones con datos detectadas";
+    note.textContent = t("no data partitions detected");
     list.appendChild(note);
   } else {
     for (const p of partitions) list.appendChild(renderPartitionRow(p));
@@ -105,9 +105,9 @@ function renderPartitionRow(p) {
   const usage = document.createElement("div");
   usage.className = "partition-usage mono";
   const used = document.createElement("span");
-  used.textContent = `${fmtBytes(p.used_bytes) || "—"} / ${fmtBytes(p.total_bytes) || "—"} · ${num(p.used_pct, 1)}% usado`;
+  used.textContent = `${fmtBytes(p.used_bytes) || "—"} / ${fmtBytes(p.total_bytes) || "—"} · ${t("{pct}% used", { pct: num(p.used_pct, 1) })}`;
   const avail = document.createElement("span");
-  avail.textContent = `${fmtBytes(p.avail_bytes) || "—"} disponibles`;
+  avail.textContent = t("{size} available", { size: fmtBytes(p.avail_bytes) || "—" });
   usage.append(used, avail);
 
   const bar = document.createElement("div");
@@ -148,18 +148,18 @@ function renderUptimeDays(sessions) {
 
     const bar = document.createElement("div");
     bar.className = "uptime-day";
-    const date = d0.toLocaleDateString(undefined, { day: "2-digit", month: "2-digit", year: "numeric" });
-    if (!observed) { bar.classList.add("nodata"); bar.title = `${date} · sin datos`; }
+    const date = fmtDate(d0);
+    if (!observed) { bar.classList.add("nodata"); bar.title = `${date} · ${t("no data")}`; }
     else {
       if (down > 0) bar.classList.add(down / observed > 0.01 ? "major" : "minor");
       const pct = (100 * (1 - down / observed)).toFixed(2);
-      bar.title = down > 0 ? `${date} · ${pct}% · caído ${fmtUptime(down / 1000)}` : `${date} · ${pct}% · sin caídas`;
+      bar.title = down > 0 ? `${date} · ${pct}% · ${t("down {dur}", { dur: fmtUptime(down / 1000) })}` : `${date} · ${pct}% · ${t("no downtime")}`;
     }
     box.appendChild(bar);
   }
   document.getElementById("uptime-days-pct").textContent = observedTotal
     ? `${(100 * (1 - downTotal / observedTotal)).toFixed(2)} % uptime`
-    : "sin datos";
+    : t("no data");
 }
 
 async function tickUptimeSessions() {
@@ -187,7 +187,7 @@ async function tickUptimeSessions() {
     const td = document.createElement("td");
     td.colSpan = 3;
     td.className = "note";
-    td.textContent = "sin historial de reinicios todavía";
+    td.textContent = t("no reboot history yet");
     tr.appendChild(td);
     tbody.appendChild(tr);
     return;
@@ -199,7 +199,12 @@ async function tickUptimeSessions() {
     const tdDate = document.createElement("td");
     tdDate.className = "mono";
     tdDate.style.color = "var(--muted)";
-    tdDate.textContent = s.ongoing ? "actual" : new Date(s.start).toLocaleDateString(undefined, { day: "2-digit", month: "2-digit" });
+    if (s.ongoing) tdDate.textContent = t("current");
+    else {
+      const start = new Date(s.start);
+      tdDate.textContent = fmtDate(start);
+      tdDate.title = fmtUTC(start);
+    }
 
     const tdDur = document.createElement("td");
     const wrap = document.createElement("div");
@@ -227,10 +232,10 @@ async function tickUptimeSessions() {
     const tdState = document.createElement("td");
     const tag = document.createElement("span");
     tag.className = "tag";
-    if (s.ongoing) { tag.textContent = "actual"; }
-    else if (s.duration_seconds < 600) { tag.textContent = "breve"; tag.style.color = "var(--crit)"; tag.style.background = "rgba(226,102,92,.12)"; tag.style.borderColor = "rgba(226,102,92,.3)"; }
-    else if (s.duration_seconds < 7200) { tag.textContent = "corta"; tag.style.color = "var(--warning)"; tag.style.background = "rgba(226,185,81,.12)"; tag.style.borderColor = "rgba(226,185,81,.3)"; }
-    else { tag.textContent = "estable"; }
+    if (s.ongoing) { tag.textContent = t("current"); }
+    else if (s.duration_seconds < 600) { tag.textContent = t("brief"); tag.style.color = "var(--crit)"; tag.style.background = "rgba(226,102,92,.12)"; tag.style.borderColor = "rgba(226,102,92,.3)"; }
+    else if (s.duration_seconds < 7200) { tag.textContent = t("short"); tag.style.color = "var(--warning)"; tag.style.background = "rgba(226,185,81,.12)"; tag.style.borderColor = "rgba(226,185,81,.3)"; }
+    else { tag.textContent = t("stable"); }
     tdState.appendChild(tag);
 
     tr.append(tdDate, tdDur, tdState);
@@ -240,9 +245,12 @@ async function tickUptimeSessions() {
 
 function paintGeneral(stats) {
   if (cachedHost?.boot_time) {
-    const seconds = (Date.now() - new Date(cachedHost.boot_time).getTime()) / 1000;
+    const boot = new Date(cachedHost.boot_time);
+    const seconds = (Date.now() - boot.getTime()) / 1000;
     document.getElementById("uptime-value").textContent = fmtUptime(seconds);
-    document.getElementById("uptime-sub").textContent = fmtBootDate(new Date(cachedHost.boot_time).getTime());
+    const sub = document.getElementById("uptime-sub");
+    sub.textContent = fmtBootDate(boot.getTime());
+    sub.title = fmtUTC(boot);
   }
 
   const cpuPct = stats.cpu?.usage_pct;
@@ -250,10 +258,10 @@ function paintGeneral(stats) {
   document.getElementById("gen-cpu-fill").style.width = `${clamp(cpuPct || 0)}%`;
   document.getElementById("gen-cpu-fill").style.background = color(cpuPct || 0);
   document.getElementById("gen-cpu-detail").textContent = cachedHost
-    ? `${cachedHost.cores_total ?? "—"} núcleos${cachedHost.cpu_mhz ? " · " + num(cachedHost.cpu_mhz / 1000, 2) + " GHz" : ""}`
+    ? `${t("{n} cores", { n: cachedHost.cores_total ?? "—" })}${cachedHost.cpu_mhz ? " · " + num(cachedHost.cpu_mhz / 1000, 2) + " GHz" : ""}`
     : "—";
-  const t = primaryTemp(stats);
-  document.getElementById("gen-cpu-temp").textContent = t ? `${num(t.celsius, 1)} °C` : "N/D";
+  const temp = primaryTemp(stats);
+  document.getElementById("gen-cpu-temp").textContent = temp ? `${num(temp.celsius, 1)} °C` : t("N/A");
 
   const ramPct = stats.ram?.used_pct;
   const ramValueEl = document.getElementById("gen-ram-value");
@@ -265,8 +273,8 @@ function paintGeneral(stats) {
   ramValueEl.style.color = color(ramPct || 0);
   document.getElementById("gen-ram-fill").style.width = `${clamp(ramPct || 0)}%`;
   document.getElementById("gen-ram-fill").style.background = color(ramPct || 0);
-  document.getElementById("gen-ram-detail").textContent = `${num(ramPct, 1)}% en uso`;
-  document.getElementById("gen-ram-avail").textContent = `${fmtKB(stats.ram?.available_kb) || "—"} libre`;
+  document.getElementById("gen-ram-detail").textContent = t("{pct}% in use", { pct: num(ramPct, 1) });
+  document.getElementById("gen-ram-avail").textContent = t("{size} free", { size: fmtKB(stats.ram?.available_kb) || "—" });
 }
 
 function renderAlerts(alarms) {
@@ -277,13 +285,13 @@ function renderAlerts(alarms) {
 
   countEl.textContent = String(alarms.length);
   badge.hidden = alarms.length === 0;
-  bell.title = alarms.length ? `${alarms.length} alerta${alarms.length === 1 ? "" : "s"} activa${alarms.length === 1 ? "" : "s"}` : "sin alertas activas";
+  bell.title = alarms.length ? t(alarms.length === 1 ? "{n} active alert" : "{n} active alerts", { n: alarms.length }) : t("no active alerts");
 
   listEl.replaceChildren();
   if (!alarms.length) {
     const note = document.createElement("p");
     note.className = "note";
-    note.textContent = "sin alertas activas";
+    note.textContent = t("no active alerts");
     listEl.appendChild(note);
     return;
   }
@@ -296,7 +304,7 @@ function renderAlerts(alarms) {
     const label = document.createElement("span");
     label.className = "label";
     const isPct = a.metric && a.metric.endsWith("_pct");
-    label.textContent = `${a.message}${isPct && Number.isFinite(a.value) ? ` (${num(a.value, 0)}%)` : ""}`;
+    label.textContent = `${tServer(a.message)}${isPct && Number.isFinite(a.value) ? ` (${num(a.value, 0)}%)` : ""}`;
     const time = document.createElement("span");
     time.className = "time";
     time.textContent = a.since ? fmtAgo(a.since) : "";
@@ -309,5 +317,5 @@ function renderAlerts(alarms) {
 
 function renderAppsTop(stats) {
   const rows = (stats.processes || []).map((p) => ({ label: `${p.name} (${p.pid})`, value: `${num(p.cpu_pct, 1)} %` }));
-  setRows(document.getElementById("cpu-procs"), rows, "sin datos de procesos");
+  setRows(document.getElementById("cpu-procs"), rows, t("no process data"));
 }

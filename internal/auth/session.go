@@ -84,7 +84,7 @@ var publicPaths = map[string]bool{
 func (s *Session) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !sameOrigin(r) {
-			writeError(w, http.StatusForbidden, "origen no permitido")
+			writeError(w, http.StatusForbidden, "origin not allowed")
 			return
 		}
 		if publicPaths[r.URL.Path] {
@@ -103,7 +103,7 @@ func (s *Session) Middleware(next http.Handler) http.Handler {
 			}
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			writeError(w, http.StatusUnauthorized, "sesión requerida")
+			writeError(w, http.StatusUnauthorized, "session required")
 			return
 		}
 		http.Redirect(w, r, "/login.html", http.StatusFound)
@@ -115,7 +115,7 @@ func RequireAdmin(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u, ok := CurrentUser(r)
 		if !ok || u.Role != users.RoleAdmin {
-			writeError(w, http.StatusForbidden, "solo para administradores")
+			writeError(w, http.StatusForbidden, "admins only")
 			return
 		}
 		h(w, r)
@@ -135,7 +135,7 @@ func (s *Session) login(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "petición inválida")
+		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
 
@@ -155,14 +155,14 @@ func (s *Session) login(w http.ResponseWriter, r *http.Request) {
 		s.limiter.fail(key)
 		s.ipLimiter.fail(ip)
 		log.Printf("login failed: user=%q ip=%s", name, ip)
-		writeError(w, http.StatusUnauthorized, "usuario o contraseña incorrectos")
+		writeError(w, http.StatusUnauthorized, "wrong username or password")
 		return
 	}
 	s.limiter.reset(key) // not ipLimiter: one valid account mustn't unlock spraying the rest
 
 	token, expires, err := s.Store.CreateSession(u.ID, sessionTTL)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "no se pudo iniciar sesión")
+		writeError(w, http.StatusInternalServerError, "could not sign in")
 		return
 	}
 	http.SetCookie(w, sessionCookie(r, token, expires))
@@ -191,7 +191,7 @@ func sessionCookie(r *http.Request, value string, expires time.Time) *http.Cooki
 
 func tooManyAttempts(w http.ResponseWriter, wait time.Duration) {
 	w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-	writeError(w, http.StatusTooManyRequests, "demasiados intentos, probá de nuevo en unos minutos")
+	writeError(w, http.StatusTooManyRequests, "too many attempts, try again in a few minutes")
 }
 
 func (s *Session) me(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +206,7 @@ func (s *Session) changePassword(w http.ResponseWriter, r *http.Request) {
 		New     string `json:"new_password"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "petición inválida")
+		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
 	// a stolen cookie mustn't be enough to brute-force the current password
@@ -217,7 +217,7 @@ func (s *Session) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.Store.VerifyPassword(u.ID, body.Current) {
 		s.limiter.fail(key)
-		writeError(w, http.StatusUnauthorized, "la contraseña actual no es correcta")
+		writeError(w, http.StatusUnauthorized, "current password is incorrect")
 		return
 	}
 	s.limiter.reset(key)
@@ -226,7 +226,7 @@ func (s *Session) changePassword(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "no se pudo cambiar la contraseña")
+		writeError(w, http.StatusInternalServerError, "could not change password")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

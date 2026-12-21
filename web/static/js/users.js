@@ -14,7 +14,7 @@ async function sendJSON(method, path, body) {
   if (res.status === 401 && authMode === "session" && path !== "/api/auth/password") location.replace("/login.html");
   if (res.ok) return res.status === 204 ? null : res.json();
   const json = await res.json().catch(() => ({}));
-  throw new Error(json.error || `error ${res.status}`);
+  throw new Error(tServer(json.error) || `error ${res.status}`);
 }
 
 async function initAuth() {
@@ -80,7 +80,7 @@ function renderUsers(list) {
       const tag = document.createElement("span");
       tag.className = "tag";
       tag.style.marginLeft = "8px";
-      tag.textContent = "vos";
+      tag.textContent = t("you");
       tdName.appendChild(tag);
     }
 
@@ -90,10 +90,10 @@ function renderUsers(list) {
     roleEdit.className = "role-edit";
     const sel = document.createElement("select");
     sel.className = "field";
-    sel.setAttribute("aria-label", `Rol de ${u.username}`);
+    sel.setAttribute("aria-label", t("Role of {user}", { user: u.username }));
     for (const r of ["viewer", "admin"]) sel.add(new Option(r, r, false, r === u.role));
     sel.disabled = self;
-    const save = button("Guardar", () => updateUser(u, { role: sel.value }, `${u.username} ahora es ${sel.value}`), { disabled: true });
+    const save = button(t("Save"), () => updateUser(u, { role: sel.value }, t("{user} is now {role}", { user: u.username, role: sel.value })), { disabled: true });
     save.classList.add("primary");
     save.hidden = self;
     sel.addEventListener("change", () => { save.disabled = sel.value === u.role; });
@@ -103,20 +103,22 @@ function renderUsers(list) {
     const tdState = document.createElement("td");
     const state = document.createElement("span");
     state.className = `state ${u.active ? "on" : "off"}`;
-    state.textContent = u.active ? "● activo" : "○ inactivo";
+    state.textContent = u.active ? t("● active") : t("○ inactive");
     tdState.appendChild(state);
 
     const tdCreated = document.createElement("td");
     tdCreated.className = "time";
-    tdCreated.textContent = new Date(u.created_at).toLocaleDateString(undefined, { day: "2-digit", month: "2-digit", year: "numeric" });
+    const created = new Date(u.created_at);
+    tdCreated.textContent = fmtDate(created);
+    tdCreated.title = fmtUTC(created);
 
     const tdActions = document.createElement("td");
     const actions = document.createElement("span");
     actions.className = "users-actions";
     actions.append(
-      button(u.active ? "Desactivar" : "Activar", () => updateUser(u, { active: !u.active }, `${u.username} ${u.active ? "desactivado" : "activado"}`), { disabled: self }),
-      button("Cambiar contraseña", () => openPasswordDialog(u)),
-      button("Eliminar", () => openDeleteDialog(u), { danger: true, disabled: self }),
+      button(u.active ? t("Deactivate") : t("Activate"), () => updateUser(u, { active: !u.active }, t(u.active ? "{user} deactivated" : "{user} activated", { user: u.username })), { disabled: self }),
+      button(t("Change password"), () => openPasswordDialog(u)),
+      button(t("Delete"), () => openDeleteDialog(u), { danger: true, disabled: self }),
     );
     tdActions.appendChild(actions);
 
@@ -130,7 +132,7 @@ async function loadUsers() {
   try {
     renderUsers(await fetchJSON("/api/users"));
   } catch {
-    setUsersMsg("no se pudo cargar la lista de usuarios", "err");
+    setUsersMsg(t("could not load the user list"), "err");
   }
 }
 
@@ -150,7 +152,7 @@ document.getElementById("create-form").addEventListener("submit", async (e) => {
   const msg = document.getElementById("create-msg");
   const password = document.getElementById("create-password").value;
   if (password !== document.getElementById("create-confirm").value) {
-    msg.textContent = "las contraseñas no coinciden";
+    msg.textContent = t("passwords do not match");
     return;
   }
   try {
@@ -160,7 +162,7 @@ document.getElementById("create-form").addEventListener("submit", async (e) => {
       role: document.getElementById("create-role").value,
     });
     createDialog.close();
-    setUsersMsg(`usuario ${u.username} creado`, "ok");
+    setUsersMsg(t("user {user} created", { user: u.username }), "ok");
     loadUsers();
   } catch (err) {
     msg.textContent = err.message;
@@ -172,7 +174,7 @@ let deleteTarget = null;
 
 function openDeleteDialog(user) {
   deleteTarget = user;
-  document.getElementById("delete-note").textContent = `¿Eliminar al usuario "${user.username}"? Se cerrarán sus sesiones y esta acción no se puede deshacer.`;
+  document.getElementById("delete-note").textContent = t("Delete user \"{user}\"? Their sessions will be closed and this cannot be undone.", { user: user.username });
   document.getElementById("delete-msg").textContent = "";
   deleteDialog.showModal();
 }
@@ -182,7 +184,7 @@ document.getElementById("delete-form").addEventListener("submit", async (e) => {
   try {
     await sendJSON("DELETE", `/api/users/${deleteTarget.id}`);
     deleteDialog.close();
-    setUsersMsg(`${deleteTarget.username} eliminado`, "ok");
+    setUsersMsg(t("{user} deleted", { user: deleteTarget.username }), "ok");
     loadUsers();
   } catch (err) {
     document.getElementById("delete-msg").textContent = err.message;
@@ -197,8 +199,8 @@ let pwTarget = null;
 function openPasswordDialog(user = null) {
   pwTarget = user;
   const self = !user;
-  document.getElementById("pw-title").textContent = self ? "Cambiar mi contraseña" : "Cambiar contraseña";
-  document.getElementById("pw-note").textContent = self ? "Se cerrarán tus otras sesiones abiertas." : `Usuario: ${user.username}. Se cerrarán sus sesiones abiertas.`;
+  document.getElementById("pw-title").textContent = self ? t("Change my password") : t("Change password");
+  document.getElementById("pw-note").textContent = self ? t("Your other open sessions will be closed.") : t("User: {user}. Their open sessions will be closed.", { user: user.username });
   document.getElementById("pw-current-wrap").hidden = !self;
   document.getElementById("pw-current").required = self;
   document.getElementById("pw-form").reset();
@@ -212,13 +214,13 @@ document.getElementById("pw-form").addEventListener("submit", async (e) => {
   const msg = document.getElementById("pw-msg");
   const next = document.getElementById("pw-new").value;
   if (next !== document.getElementById("pw-confirm").value) {
-    msg.textContent = "las contraseñas no coinciden";
+    msg.textContent = t("passwords do not match");
     return;
   }
   try {
     if (pwTarget) {
       await sendJSON("PUT", `/api/users/${pwTarget.id}`, { password: next });
-      setUsersMsg(`contraseña de ${pwTarget.username} actualizada`, "ok");
+      setUsersMsg(t("password for {user} updated", { user: pwTarget.username }), "ok");
     } else {
       await sendJSON("PUT", "/api/auth/password", { current_password: document.getElementById("pw-current").value, new_password: next });
     }

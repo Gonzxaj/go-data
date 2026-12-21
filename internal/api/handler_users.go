@@ -25,7 +25,7 @@ func (h *UsersHandler) Register(mux *http.ServeMux) {
 func (h *UsersHandler) list(w http.ResponseWriter, r *http.Request) {
 	list, err := h.Store.List()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "no se pudo listar usuarios")
+		writeErr(w, http.StatusInternalServerError, "could not list users")
 		return
 	}
 	writeJSON(w, list)
@@ -70,7 +70,7 @@ func (h *UsersHandler) update(w http.ResponseWriter, r *http.Request) {
 		// to end up with no usable account; "last admin" alone doesn't
 		// cover it when other admins exist but nobody remembers them.
 		if (body.Role != nil && *body.Role != users.RoleAdmin) || (body.Active != nil && !*body.Active) {
-			writeErr(w, http.StatusBadRequest, "no podés quitarte el rol de admin ni desactivarte a vos mismo")
+			writeErr(w, http.StatusBadRequest, "you can't remove your own admin role or deactivate yourself")
 			return
 		}
 		keep = auth.CurrentSession(r)
@@ -89,7 +89,7 @@ func (h *UsersHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if me, _ := auth.CurrentUser(r); id == me.ID {
-		writeErr(w, http.StatusBadRequest, "no podés eliminar tu propio usuario")
+		writeErr(w, http.StatusBadRequest, "you can't delete your own user")
 		return
 	}
 	if err := h.Store.Delete(id); err != nil {
@@ -102,7 +102,7 @@ func (h *UsersHandler) delete(w http.ResponseWriter, r *http.Request) {
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "id inválido")
+		writeErr(w, http.StatusBadRequest, "invalid id")
 		return 0, false
 	}
 	return id, true
@@ -111,7 +111,7 @@ func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeErr(w, http.StatusBadRequest, "petición inválida")
+		writeErr(w, http.StatusBadRequest, "invalid request")
 		return false
 	}
 	return true
@@ -126,7 +126,7 @@ func writeStoreErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, users.ErrBadUsername), errors.Is(err, users.ErrBadPassword), errors.Is(err, users.ErrBadRole):
 		writeErr(w, http.StatusBadRequest, err.Error())
 	default:
-		writeErr(w, http.StatusInternalServerError, "error interno")
+		writeErr(w, http.StatusInternalServerError, "internal error")
 	}
 }
 
