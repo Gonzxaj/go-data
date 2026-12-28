@@ -73,6 +73,7 @@ func CurrentSession(r *http.Request) string {
 var publicPaths = map[string]bool{
 	"/login.html":            true,
 	"/css/login.css":         true,
+	"/js/i18n.js":            true,
 	"/js/login.js":           true,
 	"/js/password-toggle.js": true,
 	"/img/go-data.webp":      true,

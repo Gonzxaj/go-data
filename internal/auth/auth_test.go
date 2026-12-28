@@ -2,10 +2,13 @@ package auth
 
 import (
 	"fmt"
+	"go-data/internal/domain"
 	"go-data/internal/users"
+	"go-data/internal/web"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -78,6 +81,24 @@ func TestClientIPTrustsCFHeaderOnlyFromLoopback(t *testing.T) {
 		}
 		if got := clientIP(r); got != c.want {
 			t.Errorf("remote=%s cf=%q: got %s, want %s", c.remote, c.cf, got, c.want)
+		}
+	}
+}
+
+// The login page runs without a session: any asset missing from publicPaths
+// is redirected to HTML and breaks its scripts.
+func TestLoginPageAssetsArePublic(t *testing.T) {
+	pages, err := web.Render("../../web/templates", domain.HostInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assets := regexp.MustCompile(`(?:src|href)="(/[^"?]+)`).FindAllStringSubmatch(string(pages["/login.html"]), -1)
+	if len(assets) == 0 {
+		t.Fatal("no assets found in login page")
+	}
+	for _, a := range assets {
+		if !publicPaths[a[1]] {
+			t.Errorf("%s is used by the login page but needs a session", a[1])
 		}
 	}
 }
